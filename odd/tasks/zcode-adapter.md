@@ -334,6 +334,31 @@ contract. Working repo: /home/xavi/Projects/AI/zcode_gentle-ai.
   "OK, Abre el slice T19 en el clon" (2026-11-18) — user approved the
   slice after the hooks-surface verification (Stop continuation ≤3,
   additionalContext, host-mediated ledger commands).
+- L8: LIVE TRANSPORT SMOKE (2026-11-19, user-directed "commitea y luego
+  pruebalo"): committed 6eeb59dda (task doc), then drove the real chain
+  with the rebuilt binary. PROVEN LIVE with zcode identity: (1) hook cold
+  path — real binary, no pending review → silent exit 0; (2) fail-closed
+  handshake — START without GENTLE_AI_ZCODE_RELAY_CONTRACT refuses with
+  typed envelope immutable_review_transport_unsupported, mutation
+  not_started; (3) negotiated ledger flow — status --next-transition
+  renders the schema-bound intended-untracked-selection collect (bin/
+  excluded via the exact v1 JSON), then fresh_target_ready START binding;
+  (4) typed consent envelope consent/v3 surfaced losslessly, user answered
+  granted, --consent granted froze the candidate; (5) budget doctrine LIVE —
+  the 73-file/4.5k-line candidate (278KB diff) refused with
+  lens_context_budget_exceeded, cause prescribes chained smaller reviews
+  (ApprovedRuntimeContextBudget = 200KiB, MaxFrozenCandidateDiffBytes =
+  4MiB); (6) reduced candidate (docs-only, 1 path) STARTed and CLOSED
+  approved with zcode identity. NOT live-proven yet: multi-lens capture
+  rounds (materialize → model content → --input → advance) — needs a real
+  under-budget CODE candidate; every under-budget candidate on this branch
+  is docs-only (auto-approved). When the next code slice lands, review it
+  in ≤200KB chained scopes and the capture rounds run for real. OPERATOR
+  NOTES: the ledger renders "gentle-ai" as the program name — the host
+  substitutes the baked binary path (running the global binary verbatim
+  fails with unsupported zcode, correctly); two manual invocations ran
+  without GENTLE_AI_HOME (self-healed via global sync, see incident in
+  T19 SEAM CHECK) — the wrapper exists for this.
 - L5: User decision: forget upstream (Gentleman-Programming) completely —
   the agent must never query, reference-hunt, or interact with upstream;
   the user handles upstream personally (they filed the dry-run/apply
