@@ -29,6 +29,7 @@ var NativeAgentManifest = map[model.AgentID][]string{
 	model.AgentCursor:      {"jd-fix-agent.md", "jd-judge-a.md", "jd-judge-b.md"},
 	model.AgentAntigravity: {"jd-fix-agent.md", "jd-judge-a.md", "jd-judge-b.md"},
 	model.AgentKimi:        {"gentleman.yaml"},
+	model.AgentZcode:       {"jd-fix-agent.md", "jd-judge-a.md", "jd-judge-b.md"},
 }
 
 // RetiredNativeAgentManifest lists the review agents earlier releases installed
@@ -62,7 +63,11 @@ type InstallOptions struct {
 	ClaudePhaseAssignments      map[string]model.ClaudePhaseAssignment
 	KiroModelAssignments        map[string]model.KiroModelAlias
 	AntigravityModelAssignments map[string]model.AntigravityModelTier
-	CodeGraphGuidanceMarkdown   string
+	// ZcodeModelAssignments maps a ZCode phase name to its model assignment:
+	// the value is a literal ZCode model id, or "" / "inherit" to omit the
+	// frontmatter model key so the subagent follows the primary agent's model.
+	ZcodeModelAssignments     map[string]string
+	CodeGraphGuidanceMarkdown string
 }
 type InstallResult struct {
 	Changed bool
@@ -80,6 +85,9 @@ type antigravityModelResolver interface {
 }
 type claudeModelResolver interface {
 	ClaudeModelID(model.ClaudeModelAlias) string
+}
+type zcodeModelResolver interface {
+	ZcodeModelID(assignment string) string
 }
 
 // InstallNativeAgents installs only retained review, Judgment Day, and Kimi native agents.
@@ -273,6 +281,21 @@ func renderNativeAgent(adapter agents.Adapter, name string, opts InstallOptions)
 			content = strings.ReplaceAll(content, "{{CLAUDE_EFFORT_FRONTMATTER}}\n", "")
 		}
 		content = strings.ReplaceAll(content, "{{CLAUDE_EFFORT_FRONTMATTER}}", effort)
+	}
+	if zmr, ok := adapter.(zcodeModelResolver); ok {
+		// A role with no assignment falls back to the "default" key; "" and
+		// "inherit" remove the whole frontmatter model line so ZCode's
+		// subagent inherits the primary agent's model.
+		assignment, found := opts.ZcodeModelAssignments[phase]
+		if !found {
+			assignment = opts.ZcodeModelAssignments["default"]
+		}
+		if id := zmr.ZcodeModelID(assignment); id == "" {
+			content = strings.ReplaceAll(content, "model: {{ZCODE_MODEL}}\r\n", "")
+			content = strings.ReplaceAll(content, "model: {{ZCODE_MODEL}}\n", "")
+		} else {
+			content = strings.ReplaceAll(content, "{{ZCODE_MODEL}}", id)
+		}
 	}
 	content = engramToolPlaceholder.ReplaceAllString(content, "mcp__engram__$1, mcp__plugin_engram_engram__$1")
 	if filepath.Ext(name) == ".md" {

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gentleman-programming/gentle-ai/v5/internal/agents"
@@ -48,6 +49,52 @@ func TestNativeAgentRenderStaysStableForExistingRuntimes(t *testing.T) {
 			}
 			if got := fmt.Sprintf("sha256:%x", sum.Sum(nil)); got != tc.wantDigest {
 				t.Fatalf("rendered native agents digest = %q, want %q", got, tc.wantDigest)
+			}
+		})
+	}
+}
+
+// TestZcodeModelLineRendering pins the {{ZCODE_MODEL}} replacement semantics:
+// no assignment and "inherit" omit the whole frontmatter model line (the
+// subagent follows the primary agent's model), while any other value is a
+// literal ZCode model id written verbatim. Roles without their own key fall
+// back to the "default" assignment.
+func TestZcodeModelLineRendering(t *testing.T) {
+	t.Parallel()
+
+	adapter, err := agents.NewAdapter(model.AgentZcode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "jd-judge-a.md"
+	cases := []struct {
+		name        string
+		assignments map[string]string
+		wantModel   string // full frontmatter line; empty = the line must be absent
+	}{
+		{"no assignments", nil, ""},
+		{"inherit assignment", map[string]string{"default": model.ZcodeModelInherit}, ""},
+		{"empty assignment", map[string]string{"default": ""}, ""},
+		{"default fallback", map[string]string{"default": "glm-x"}, "model: glm-x"},
+		{"literal id", map[string]string{"jd-judge-a": "account:zai-start-plan/GLM-5.3-Flash"}, "model: account:zai-start-plan/GLM-5.3-Flash"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			content, err := renderNativeAgent(adapter, name, InstallOptions{ZcodeModelAssignments: tc.assignments})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(content, "{{ZCODE_MODEL}}") {
+				t.Fatalf("unreplaced ZCODE_MODEL placeholder in output:\n%s", content)
+			}
+			hasLine := strings.Contains(content, "\nmodel: ") || strings.HasPrefix(content, "model: ")
+			if tc.wantModel == "" && hasLine {
+				t.Fatalf("expected no model line in output:\n%s", content)
+			}
+			if tc.wantModel != "" && !strings.Contains(content, tc.wantModel+"\n") {
+				t.Fatalf("expected %q line in output:\n%s", tc.wantModel, content)
 			}
 		})
 	}

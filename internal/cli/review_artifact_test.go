@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gentleman-programming/gentle-ai/v5/internal/model"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/reviewtransaction"
 )
 
@@ -1025,5 +1027,147 @@ func TestReviewCaptureResultRejectsNestedEnvelope(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "nested_envelope") && !strings.Contains(err.Error(), "envelope") {
 		t.Fatalf("expected nested_envelope in error, got: %v", err)
+	}
+}
+
+// TestReviewCaptureResultMaterializePrintsZcodeProviderTaskWithoutCapturing
+// mirrors the Pi host-relay materialize contract for Zcode: the Stop-hook
+// host pipes these exact bytes verbatim into its reviewer, so they leave
+// here raw, deterministically, and nothing is captured, consumed, or mutated.
+func TestReviewCaptureResultMaterializePrintsZcodeProviderTaskWithoutCapturing(t *testing.T) {
+	reviewEnabledHome(t)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
+	repo, args, record, _ := newCandidateInspectionReview(t, "candidate\n", true)
+	binding := piHostRelayCaptureBinding(t, repo, args, record)
+	handle := args[slices.Index(args, "--repository-context")+1]
+	lens := record.State.SelectedLenses[0]
+
+	var first bytes.Buffer
+	if err := RunReviewCaptureResult(append(slices.Clone(binding), "--agent", string(model.AgentZcode), "--materialize=true"), &first); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(first.Bytes(), []byte(record.State.InitialSnapshot.Identity)) {
+		t.Fatal("materialized provider task omits the frozen target identity")
+	}
+	var native bytes.Buffer
+	if err := RunReview([]string{
+		"lens-context", "--cwd", repo, "--repository-context", handle,
+		"--lineage", record.State.LineageID, "--target", record.State.InitialSnapshot.Identity,
+		"--expected-revision", record.State.CapturePhaseRevision, "--lens", lens,
+	}, &native); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first.Bytes(), native.Bytes()) {
+		t.Fatalf("materialized bytes diverged from the Go-materialized lens context\nmaterialize:\n%s\nnative:\n%s", first.Bytes(), native.Bytes())
+	}
+	var second bytes.Buffer
+	if err := RunReviewCaptureResult(append(slices.Clone(binding), "--agent", string(model.AgentZcode), "--materialize=true"), &second); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first.Bytes(), second.Bytes()) {
+		t.Fatal("repeated materialization changed the provider task bytes")
+	}
+	store, err := reviewtransaction.CompactAuthoritativeStore(context.Background(), repo, record.State.LineageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := store.Load()
+	if err != nil || recordHasAdmittedRole(current.State, reviewtransaction.CompactRoleLens) {
+		t.Fatalf("materialize mutated compact authority: %#v, %v", current, err)
+	}
+
+	stale := replaceInspectionArg(t, slices.Clone(binding), "--subject-hash", "sha256:"+strings.Repeat("0", 64))
+	err = RunReviewCaptureResult(append(stale, "--agent", string(model.AgentZcode), "--materialize=true"), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "materialize subject hash does not match") {
+		t.Fatalf("stale materialize subject hash refusal = %v", err)
+	}
+}
+
+// TestReviewCaptureResultMaterializeIsEligibleForZcodeWithoutRelayHandshake
+// is Zcode's issue #4256 mirror: a capture-result --materialize=true call
+// derives eligibility from the bound transaction and the compiled --agent
+// capability, never from the GENTLE_AI_ZCODE_RELAY_CONTRACT host environment
+// variable. An unrelayed shell holding a genuinely bound transaction is
+// eligible, while the same shell presenting a mismatched binding is still
+// refused with the existing subject-hash mismatch continuation.
+func TestReviewCaptureResultMaterializeIsEligibleForZcodeWithoutRelayHandshake(t *testing.T) {
+	reviewEnabledHome(t)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, "")
+	repo, args, record, _ := newCandidateInspectionReview(t, "candidate\n", true)
+	binding := piHostRelayCaptureBinding(t, repo, args, record)
+
+	var materialized bytes.Buffer
+	if err := RunReviewCaptureResult(append(slices.Clone(binding), "--agent", string(model.AgentZcode), "--materialize=true"), &materialized); err != nil {
+		t.Fatalf("unrelayed zcode materialize with a valid bound transaction was refused: %v", err)
+	}
+	if !bytes.Contains(materialized.Bytes(), []byte(record.State.InitialSnapshot.Identity)) {
+		t.Fatal("materialized provider task omits the frozen target identity")
+	}
+
+	stale := replaceInspectionArg(t, slices.Clone(binding), "--subject-hash", "sha256:"+strings.Repeat("0", 64))
+	err := RunReviewCaptureResult(append(stale, "--agent", string(model.AgentZcode), "--materialize=true"), io.Discard)
+	if err == nil {
+		t.Fatal("unrelayed zcode materialize with a mismatched binding was admitted")
+	}
+	if !strings.Contains(err.Error(), "materialize subject hash does not match") {
+		t.Fatalf("mismatched binding refusal = %v, want the subject hash mismatch cause", err)
+	}
+	if !strings.Contains(err.Error(), "gentle-ai review status") {
+		t.Fatalf("mismatched binding refusal does not carry a gentle-ai continuation: %v", err)
+	}
+}
+
+func TestReviewCaptureResultMaterializedZcodeTaskSubmitsThroughExistingInputPath(t *testing.T) {
+	reviewEnabledHome(t)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
+	repo, args, record, _ := newCandidateInspectionReview(t, "candidate\n", true)
+	binding := piHostRelayCaptureBinding(t, repo, args, record)
+	lens := record.State.SelectedLenses[0]
+	if err := RunReviewCaptureResult(append(slices.Clone(binding), "--agent", string(model.AgentZcode), "--materialize=true"), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	input := filepath.Join(t.TempDir(), "zcode-result.json")
+	if err := os.WriteFile(input, admittedReviewerPayloadForTest(t, repo, record, lens, 0), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	if err := RunReviewCaptureResult(append(slices.Clone(binding), "--agent", string(model.AgentZcode), "--input", input), &output); err != nil {
+		t.Fatal(err)
+	}
+	var terminal reviewLastEventClosureResult
+	decodeStrictReviewJSON(t, output.Bytes(), &terminal)
+	if terminal.Operation != "review/capture-result" || terminal.State != reviewtransaction.StateApproved {
+		t.Fatalf("submitted reviewer terminal result = %#v", terminal)
+	}
+	store, err := reviewtransaction.CompactAuthoritativeStore(context.Background(), repo, record.State.LineageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertApprovedCompactAuthorityBurned(t, store, record.State.LineageID)
+}
+
+// TestReviewCaptureResultZcodeHostRelayRefusals pins the two refusals that
+// keep Zcode fail-closed at the capture boundary: an unmaterialized capture
+// call has no in-process reviewer to run (the Stop-hook host owns the
+// reviewer subprocess), and the compiled adapter registry refuses Zcode
+// outright so provider execution can never bypass the host relay.
+func TestReviewCaptureResultZcodeHostRelayRefusals(t *testing.T) {
+	fakeBinding := []string{
+		"--repository-context", "rctx1_" + strings.Repeat("0", 64),
+		"--lineage", "zcode-host-relay-refusals", "--target", "sha256:" + strings.Repeat("0", 64),
+		"--expected-revision", "sha256:" + strings.Repeat("1", 64), "--lens", "review-reliability", "--order", "0",
+	}
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
+	err := RunReviewCaptureResult(append(slices.Clone(fakeBinding), "--agent", string(model.AgentZcode)), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "no in-process reviewer to run") || !strings.Contains(err.Error(), "zcode_host_relay") {
+		t.Fatalf("zcode capture without --materialize = %v, want the host-relay reviewer-ownership refusal", err)
+	}
+
+	contract, err := reviewProviderRoleContractFor(reviewProviderRoleLens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reviewProviderAdapterFor(contract, model.AgentZcode); err == nil || !strings.Contains(err.Error(), "host-mediated") {
+		t.Fatalf("zcode in-process provider execution = %v, want the host-mediated refusal", err)
 	}
 }

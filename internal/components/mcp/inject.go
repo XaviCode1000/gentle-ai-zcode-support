@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -60,6 +61,8 @@ func InjectAtSettingsPath(homeDir, targetDir string, adapter agents.Adapter, sel
 		return injectTOMLFile(targetDir, adapter)
 	case model.StrategyMergeIntoYAML:
 		return injectYAMLFile(targetDir, adapter)
+	case model.StrategyMergeIntoUserConfig:
+		return injectMergeIntoUserConfig(targetDir, adapter)
 	default:
 		return InjectionResult{}, fmt.Errorf("mcp injector does not support MCP strategy %d for agent %q", adapter.MCPStrategy(), adapter.Agent())
 	}
@@ -429,6 +432,55 @@ func mergeJSONFile(path string, overlay []byte) (filemerge.WriteResult, error) {
 	}
 
 	return filemerge.WriteFileAtomic(path, merged, filemerge.ExistingFileMode(path, 0o644))
+}
+
+// injectMergeIntoUserConfig merges the Context7 MCP server into the agent's
+// user configuration file under the nested mcp.servers key, preserving all
+// unrelated content (hooks, plugin state, other servers). ZCode's
+// ~/.zcode/cli/config.json is the reference shape. mergeContext7JSON already
+// recognizes the nested mcp.servers location for managed-entry semantics.
+func injectMergeIntoUserConfig(homeDir string, adapter agents.Adapter) (InjectionResult, error) {
+	path := adapter.MCPConfigPath(homeDir, "context7")
+	if path == "" {
+		return InjectionResult{}, nil
+	}
+
+	var server map[string]any
+	if err := json.Unmarshal(DefaultContext7ServerJSON(), &server); err != nil {
+		return InjectionResult{}, fmt.Errorf("unmarshal context7 server json: %w", err)
+	}
+	overlay, err := json.Marshal(map[string]any{
+		"mcp": map[string]any{
+			"servers": map[string]any{"context7": server},
+		},
+	})
+	if err != nil {
+		return InjectionResult{}, fmt.Errorf("marshal context7 nested overlay: %w", err)
+	}
+
+	baseJSON, err := osReadFile(path)
+	if err != nil {
+		return InjectionResult{}, err
+	}
+	// Unlike a dedicated mcp.json (where an unreadable base degrades to an
+	// empty document by design), this file holds non-MCP state — hooks,
+	// plugin enablement, skill overrides. Proceeding on a malformed or
+	// comment-bearing base would destroy that state, so refuse instead.
+	if len(bytes.TrimSpace(baseJSON)) > 0 {
+		if _, err := filemerge.DecodeStrictJSONObject(baseJSON); err != nil {
+			return InjectionResult{}, fmt.Errorf("refuse to merge %q: not a strict JSON object; resolve comments or malformed JSON manually and retry: %w", path, err)
+		}
+	}
+	merged, err := mergeContext7JSON(path, baseJSON, overlay)
+	if err != nil {
+		return InjectionResult{}, err
+	}
+
+	write, err := filemerge.WriteFileAtomic(path, merged, filemerge.ExistingFileMode(path, 0o644))
+	if err != nil {
+		return InjectionResult{}, err
+	}
+	return InjectionResult{Changed: write.Changed, Files: []string{path}}, nil
 }
 
 func context7Entry(root map[string]any, keys ...string) (any, bool) {

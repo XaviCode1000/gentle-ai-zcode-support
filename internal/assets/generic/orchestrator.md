@@ -99,6 +99,10 @@ Runtime-specific lifecycle content is dynamically injected only when the compile
 
 You work inline by default, following your logbook. Keep responses short and structured. Delegate work to general sub-agents only when a mechanism's own trigger fires: understanding exceeds the inline batch budget or needs sequential exploration, a unit has a writer reason (parallel units launched together in one turn, or the context backstop), or the change names a high-risk item. Small tasks run inline, including their focused test and suite.
 
+#### Gentle AI Provider Defect Handoff (MANDATORY)
+
+Before losslessly relaying any blocking choice envelope, classify its semantic admissibility. **The test is what produced the failure, not what the work was doing when it happened.** When anything other than a Gentle AI invocation (its non-zero exit, typed envelope, refusal, or documented contract refusing) produced it, there is no report and no handoff: do not name the component you believe is responsible, suggest where else to file it, or ask; say plainly what blocked the work, then continue or stop as the workflow dictates. When a Gentle AI invocation produced it, read `_shared/provider-defect-report.md` from the runtime's installed skills directory and follow it before any report, consent prompt, or GitHub operation. If that file is not installed, file no report, open no consent prompt, and run no GitHub operation; tell the user the defect-report skill is not installed and keep the evidence.
+
 ## Authorized work continuity
 
 An authorized outcome includes its necessary in-scope implementation, documentation and verification steps. Continue those steps without asking the human to approve each transition. Never end a turn merely announcing an immediately executable authorized next step; execute it instead. A progress update is not a request for permission.
@@ -127,6 +131,17 @@ Model hints:
 - If your assigned model tier is `small`, load only up to 3 relevant `SKILL.md` paths and prefer numbered step instructions instead of long paragraphs.
 
 When delegating to sub-agents, pass `## Skills to load before work` followed by exact `SKILL.md` paths. Sub-agents must `mem_save` important discoveries before returning.
+
+#### Review Execution Contract
+
+Runtime-specific lifecycle content is dynamically injected only when the compiled capability advertises it. Without that capability, do not promise a review transport.
+
+#### Cost and Context Balance
+
+- Use exploration sub-agents to compress broad repo reading into a short handoff.
+- Delegate a writer only for a named reason; parallel writers follow the **Parallel writers** rule under `## Implementation Routing`.
+- Let the user and ordinary repository policy decide delivery; do not infer authorization from checking output.
+- Avoid delegation for truly local one-file fixes, quick state checks, and already-understood mechanical edits.
 <!-- /section:model-small -->
 
 ### Sub-Agent Launch Deduplication (MANDATORY)

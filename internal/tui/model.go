@@ -644,6 +644,7 @@ const (
 	ScreenReviewMode
 	ScreenShellInstall
 	ScreenAntigravityModelPicker
+	ScreenZcodeModelPicker
 )
 
 type Model struct {
@@ -696,6 +697,7 @@ type Model struct {
 	ClaudeModelPicker              screens.ClaudeModelPickerState
 	KiroModelPicker                screens.KiroModelPickerState
 	AntigravityModelPicker         screens.AntigravityModelPickerState
+	ZcodeModelPicker               screens.ZcodeModelPickerState
 	CodexModelPicker               screens.CodexModelPickerState
 	SkillPicker                    []model.SkillID
 	Err                            error
@@ -937,6 +939,7 @@ func NewModel(detection system.DetectionResult, version string, installState ...
 		ClaudePhaseAssignments:      installStateClaudePhaseAssignments(s.ClaudePhaseAssignments),
 		KiroModelAssignments:        installStateKiroAssignments(s.KiroModelAssignments),
 		AntigravityModelAssignments: model.AntigravityModelTiersFromStrings(s.AntigravityModelAssignments),
+		ZcodeModelAssignments:       installStateZcodeAssignments(s.ZcodeModelAssignments),
 		ModelAssignments:            installStateModelAssignments(s.ModelAssignments),
 		// The persisted tier is both the pre-selection and what Gentle manages.
 		CodexServiceTier:        validCodexServiceTier(s.CodexServiceTier),
@@ -1019,6 +1022,13 @@ func installStateKiroAssignments(assignments map[string]string) map[string]model
 		out[phase] = model.KiroModelAlias(alias)
 	}
 	return out
+}
+
+// installStateZcodeAssignments restores persisted ZCode model assignments,
+// normalizing empty values to inherit (the canonical "omit the model key"
+// spelling).
+func installStateZcodeAssignments(assignments map[string]string) map[string]string {
+	return model.ZcodeNormalizedAssignments(assignments)
 }
 
 func installStateModelAssignments(assignments map[string]state.ModelAssignmentState) map[string]model.ModelAssignment {
@@ -1567,6 +1577,8 @@ func (m Model) View() string {
 		return screens.RenderKiroModelPicker(m.KiroModelPicker, m.Cursor)
 	case ScreenAntigravityModelPicker:
 		return screens.RenderAntigravityModelPicker(m.AntigravityModelPicker, m.Cursor)
+	case ScreenZcodeModelPicker:
+		return screens.RenderZcodeModelPicker(m.ZcodeModelPicker, m.Cursor)
 	case ScreenCodexModelPicker:
 		return screens.RenderCodexModelPicker(m.CodexModelPicker, m.Cursor, m.Height)
 	case ScreenCommunityTools:
@@ -1731,6 +1743,31 @@ func (m Model) handleKeyPress(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 					m.PendingSyncOverrides = &model.SyncOverrides{
 						TargetAgents:         []model.AgentID{model.AgentKiroIDE},
 						KiroModelAssignments: updated,
+					}
+					m = m.withResetSyncState()
+					m.setScreen(ScreenSync)
+				} else if next, ok := m.pickerNextScreen(); ok {
+					return m, m.advanceToNextPickerScreen(next)
+				}
+			}
+			return m, nil
+		}
+	}
+
+	if m.Screen == ScreenZcodeModelPicker {
+		wasInCustomMode := m.ZcodeModelPicker.InCustomMode
+		handled, updated := screens.HandleZcodeModelPickerNav(keyStr, &m.ZcodeModelPicker, m.Cursor)
+		if handled {
+			if wasInCustomMode != m.ZcodeModelPicker.InCustomMode {
+				m.Cursor = 0
+			}
+			if updated != nil {
+				m.Selection.ZcodeModelAssignments = updated
+				if m.ModelConfigMode {
+					m.ModelConfigMode = false
+					m.PendingSyncOverrides = &model.SyncOverrides{
+						TargetAgents:          []model.AgentID{model.AgentZcode},
+						ZcodeModelAssignments: updated,
 					}
 					m = m.withResetSyncState()
 					m.setScreen(ScreenSync)
@@ -2407,7 +2444,11 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 			m.ModelConfigMode = true
 			m.AntigravityModelPicker = screens.NewAntigravityModelPickerStateFromAssignments(m.Selection.AntigravityModelAssignments)
 			m.setScreen(ScreenAntigravityModelPicker)
-		case 5: // Back
+		case 5: // Configure ZCode models
+			m.ModelConfigMode = true
+			m.ZcodeModelPicker = screens.NewZcodeModelPickerStateFromAssignments(m.Selection.ZcodeModelAssignments)
+			m.setScreen(ScreenZcodeModelPicker)
+		case 6: // Back
 			m.setScreen(ScreenWelcome)
 		}
 		return m, nil
@@ -2553,6 +2594,18 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 		}
 	case ScreenAntigravityModelPicker:
 		if !m.AntigravityModelPicker.InCustomMode && m.Cursor == screens.AntigravityModelPickerOptionCount(m.AntigravityModelPicker)-1 {
+			if m.ModelConfigMode {
+				m.ModelConfigMode = false
+				m.setScreen(ScreenModelConfig)
+				return m, nil
+			}
+			if prev, ok := m.pickerPreviousScreen(); ok {
+				m.applyPickerEntry(prev)
+			}
+			return m, nil
+		}
+	case ScreenZcodeModelPicker:
+		if !m.ZcodeModelPicker.InCustomMode && m.Cursor == screens.ZcodeModelPickerOptionCount(m.ZcodeModelPicker)-1 {
 			if m.ModelConfigMode {
 				m.ModelConfigMode = false
 				m.setScreen(ScreenModelConfig)
@@ -3799,7 +3852,7 @@ func (m Model) goBack(cmd *tea.Cmd) Model {
 	}
 
 	// ModelConfigMode: pickers reached via Model Config shortcut return to ScreenModelConfig.
-	if m.ModelConfigMode && (m.Screen == ScreenClaudeModelPicker || m.Screen == ScreenKiroModelPicker || m.Screen == ScreenCodexModelPicker || m.Screen == ScreenAntigravityModelPicker || m.Screen == ScreenModelPicker) {
+	if m.ModelConfigMode && (m.Screen == ScreenClaudeModelPicker || m.Screen == ScreenKiroModelPicker || m.Screen == ScreenCodexModelPicker || m.Screen == ScreenAntigravityModelPicker || m.Screen == ScreenZcodeModelPicker || m.Screen == ScreenModelPicker) {
 		m.ModelConfigMode = false
 		m.setScreen(ScreenModelConfig)
 		return m
@@ -3863,7 +3916,7 @@ func (m Model) goBack(cmd *tea.Cmd) Model {
 		}
 	}
 
-	if m.Screen == ScreenCodexModelPicker || m.Screen == ScreenAntigravityModelPicker {
+	if m.Screen == ScreenCodexModelPicker || m.Screen == ScreenAntigravityModelPicker || m.Screen == ScreenZcodeModelPicker {
 		if prev, ok := m.pickerPreviousScreen(); ok {
 			m.applyPickerEntry(prev)
 			return m
@@ -4038,6 +4091,8 @@ func (m Model) optionCount() int {
 		return screens.KiroModelPickerOptionCount(m.KiroModelPicker)
 	case ScreenAntigravityModelPicker:
 		return screens.AntigravityModelPickerOptionCount(m.AntigravityModelPicker)
+	case ScreenZcodeModelPicker:
+		return screens.ZcodeModelPickerOptionCount(m.ZcodeModelPicker)
 	case ScreenCodexModelPicker:
 		return screens.CodexModelPickerOptionCount(m.CodexModelPicker)
 	case ScreenCommunityTools:
@@ -4324,6 +4379,10 @@ func (m Model) goBackFromCommunityTools() Model {
 		m.setScreen(ScreenCodexModelPicker)
 		return m
 	}
+	if m.shouldShowZcodeModelPickerScreen() {
+		m.setScreen(ScreenZcodeModelPicker)
+		return m
+	}
 	if m.shouldShowKiroModelPickerScreen() {
 		m.setScreen(ScreenKiroModelPicker)
 		return m
@@ -4542,6 +4601,10 @@ func (m Model) shouldShowCodexModelPickerScreen() bool {
 	return m.ModelConfigMode
 }
 
+func (m Model) shouldShowZcodeModelPickerScreen() bool {
+	return m.ModelConfigMode
+}
+
 // shouldShowAntigravityModelPickerScreen is the only phase picker kept in the
 // installer route: agy agent tiers are chosen when Antigravity is installed.
 // Configure models opens it directly instead of through this chain.
@@ -4572,6 +4635,9 @@ func (m Model) pickerFlowSlice() []Screen {
 	}
 	if m.shouldShowCodexModelPickerScreen() {
 		s = append(s, ScreenCodexModelPicker)
+	}
+	if m.shouldShowZcodeModelPickerScreen() {
+		s = append(s, ScreenZcodeModelPicker)
 	}
 	if m.shouldShowAntigravityModelPickerScreen() {
 		s = append(s, ScreenAntigravityModelPicker)
@@ -4636,6 +4702,8 @@ func (m *Model) applyPickerEntry(next Screen) tea.Cmd {
 		m.KiroModelPicker = screens.NewKiroModelPickerStateFromAssignments(m.Selection.KiroModelAssignments)
 	case ScreenAntigravityModelPicker:
 		m.AntigravityModelPicker = screens.NewAntigravityModelPickerStateFromAssignments(m.Selection.AntigravityModelAssignments)
+	case ScreenZcodeModelPicker:
+		m.ZcodeModelPicker = screens.NewZcodeModelPickerStateFromAssignments(m.Selection.ZcodeModelAssignments)
 	case ScreenCodexModelPicker:
 		discoveryCmd = m.enterCodexModelPicker()
 	case ScreenModelPicker:

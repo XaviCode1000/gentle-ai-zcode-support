@@ -2912,13 +2912,13 @@ func TestModelConfig_OpenCodePickerNavigation(t *testing.T) {
 	}
 }
 
-// TestModelConfig_BackNavigation verifies that selecting cursor 5 (Back) from
+// TestModelConfig_BackNavigation verifies that selecting cursor 6 (Back) from
 // ScreenModelConfig returns to ScreenWelcome.
-// Index 4 is now "Configure Antigravity models"; Back moved to index 5.
+// Index 5 is now "Configure ZCode models"; Back moved to index 6.
 func TestModelConfig_BackNavigation(t *testing.T) {
 	m := NewModel(system.DetectionResult{}, "dev")
 	m.Screen = ScreenModelConfig
-	m.Cursor = 5 // Back is now at index 5
+	m.Cursor = 6 // Back is now at index 6
 
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	state := updated.(Model)
@@ -6810,7 +6810,7 @@ func TestPickerFlowSlice(t *testing.T) {
 				m.ModelConfigMode = true
 				return m
 			},
-			wantSlice: []Screen{ScreenPreset, ScreenClaudeModelPicker, ScreenKiroModelPicker, ScreenCodexModelPicker, ScreenDependencyTree},
+			wantSlice: []Screen{ScreenPreset, ScreenClaudeModelPicker, ScreenKiroModelPicker, ScreenCodexModelPicker, ScreenZcodeModelPicker, ScreenDependencyTree},
 		},
 	}
 

@@ -369,6 +369,7 @@ func RunPreparedInstall(prepared PreparedInstall, detection system.DetectionResu
 		ClaudePhaseAssignments:      claudePhaseState,
 		KiroModelAssignments:        kiroAliasesToStrings(input.Selection.KiroModelAssignments),
 		AntigravityModelAssignments: model.AntigravityModelTiersToStrings(input.Selection.AntigravityModelAssignments),
+		ZcodeModelAssignments:       model.ZcodeNormalizedAssignments(input.Selection.ZcodeModelAssignments),
 		CodexModelAssignments:       codexEffortsToStrings(input.Selection.CodexModelAssignments),
 		CodexOrchestratorAssignment: codexOrchestratorToState(input.Selection.CodexOrchestratorAssignment),
 		CodexCarrilModelAssignments: input.Selection.CodexCarrilModelAssignments,
@@ -442,6 +443,7 @@ func mergeFullInstallState(existing, fresh state.InstallState) state.InstallStat
 	merged.ClaudeModelAssignments, merged.ClaudePhaseAssignments = fresh.ClaudeModelAssignments, fresh.ClaudePhaseAssignments
 	merged.KiroModelAssignments, merged.CodexModelAssignments = fresh.KiroModelAssignments, fresh.CodexModelAssignments
 	merged.AntigravityModelAssignments = fresh.AntigravityModelAssignments
+	merged.ZcodeModelAssignments = fresh.ZcodeModelAssignments
 	merged.CodexOrchestratorAssignment = fresh.CodexOrchestratorAssignment
 	merged.CodexCarrilModelAssignments, merged.CodexPhaseModelAssignments = fresh.CodexCarrilModelAssignments, fresh.CodexPhaseModelAssignments
 	merged.ModelAssignments, merged.Persona = fresh.ModelAssignments, fresh.Persona
@@ -492,6 +494,9 @@ func mergeExplicitAgentInstallState(homeDir string, newState state.InstallState,
 	}
 	if newState.AntigravityModelAssignments != nil {
 		merged.AntigravityModelAssignments = newState.AntigravityModelAssignments
+	}
+	if newState.ZcodeModelAssignments != nil {
+		merged.ZcodeModelAssignments = newState.ZcodeModelAssignments
 	}
 	if newState.CodexOrchestratorAssignment != nil {
 		merged.CodexOrchestratorAssignment = newState.CodexOrchestratorAssignment
@@ -1116,6 +1121,7 @@ func (s nativeReviewAgentStep) Run() error {
 		ClaudePhaseAssignments:      s.selection.ClaudePhaseAssignments,
 		KiroModelAssignments:        s.selection.KiroModelAssignments,
 		AntigravityModelAssignments: s.selection.AntigravityModelAssignments,
+		ZcodeModelAssignments:       s.selection.ZcodeModelAssignments,
 		CodeGraphGuidanceMarkdown:   nativeReviewCodeGraphGuidanceMarkdown(s.homeDir, s.selection.CommunityTools),
 	})
 	if err != nil {

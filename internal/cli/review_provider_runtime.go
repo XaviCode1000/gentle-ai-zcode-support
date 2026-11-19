@@ -122,6 +122,8 @@ var reviewProviderAdapterFor = func(contract reviewerprovider.Contract, agent mo
 		return nil, fmt.Errorf("reviewer provider runtime %q is host-mediated; launch the provider-issued OpenCode reviewer task", agent) // refusal:by-design world-action: OpenCode must relay through its ordinary managed host
 	case model.AgentPi:
 		return nil, fmt.Errorf("reviewer provider runtime %q is host-mediated; launch the provider-issued Pi reviewer task", agent) // refusal:by-design world-action: Pi's launcher lives in gentle-pi and relays the Go-issued opaque task
+	case model.AgentZcode:
+		return nil, fmt.Errorf("reviewer provider runtime %q is host-mediated; launch the provider-issued ZCode reviewer task", agent) // refusal:by-design world-action: Zcode's managed Stop-hook host relays the Go-issued opaque task
 	default:
 		return nil, fmt.Errorf("reviewer provider runtime %q has no registered adapter", agent) // refusal:by-design world-action: immutable reviewer execution requires a compiled adapter binding
 	}
@@ -137,13 +139,15 @@ func reviewProviderCaptureRuntime(agent model.AgentID) bool {
 }
 
 // reviewProviderHostRelayMaterializeRuntime reports whether the runtime's
-// compiled immutable transport is the Pi host relay: the one transport whose
-// host first prints the exact Go-materialized opaque provider task
-// (`review capture-result ... --agent=pi --materialize=true`), runs its own
-// fresh locked-down reviewer subprocess on those bytes, and then submits the
-// raw result through the existing --input path with the same binding. The
-// answer stays false without the exact relay handshake, so materialization is
-// never offered to a Pi installation whose launcher cannot collect it.
+// compiled immutable transport is a host relay: the transport whose host
+// first prints the exact Go-materialized opaque provider task
+// (`review capture-result ... --agent=<runtime> --materialize=true`), runs
+// its own fresh locked-down reviewer subprocess on those bytes, and then
+// submits the raw result through the existing --input path with the same
+// binding. The answer stays false without the exact relay handshake, so
+// materialization is never offered to an installation whose host cannot
+// collect it.
 func reviewProviderHostRelayMaterializeRuntime(agent model.AgentID) bool {
-	return reviewImmutableRuntimeCapability(agent).Transport == reviewImmutableTransportPiHostRelay
+	transport := reviewImmutableRuntimeCapability(agent).Transport
+	return transport == reviewImmutableTransportPiHostRelay || transport == reviewImmutableTransportZcodeHostRelay
 }

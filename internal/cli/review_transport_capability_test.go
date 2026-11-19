@@ -18,6 +18,7 @@ import (
 // runtimes that do not own a native executor boundary.
 func TestImmutableReviewRuntimeMatrix(t *testing.T) {
 	t.Setenv(reviewPiHostRelayContractEnvironment, reviewPiHostRelayContract)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
 	for _, test := range []struct {
 		name      string
 		runtime   string
@@ -30,6 +31,7 @@ func TestImmutableReviewRuntimeMatrix(t *testing.T) {
 		{name: "Codex subprocess boundary", runtime: string(model.AgentCodex), eligible: true, transport: reviewImmutableTransportCodexAdvisoryScratchProcess, supported: true},
 		{name: "Kilo has no immutable transport", runtime: string(model.AgentKilocode), transport: reviewImmutableTransportUnsupported},
 		{name: "Pi host relay", runtime: string(model.AgentPi), eligible: true, transport: reviewImmutableTransportPiHostRelay, supported: true},
+		{name: "Zcode host relay", runtime: string(model.AgentZcode), eligible: true, transport: reviewImmutableTransportZcodeHostRelay, supported: true},
 		{name: "unknown", runtime: "unknown-runtime", transport: reviewImmutableTransportUnsupported},
 		{name: "alias", runtime: "open-code", transport: reviewImmutableTransportUnsupported},
 		{name: "casing", runtime: "OpenCode", transport: reviewImmutableTransportUnsupported},
@@ -55,8 +57,9 @@ func TestImmutableReviewRuntimeMatrix(t *testing.T) {
 
 func TestImmutableReviewRuntimeCapabilityIsClosedCatalogSet(t *testing.T) {
 	t.Setenv(reviewPiHostRelayContractEnvironment, reviewPiHostRelayContract)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
 
-	const wantExposed = 4
+	const wantExposed = 5
 	exposed := 0
 	for _, agent := range catalog.AllAgents() {
 		t.Run(string(agent.ID), func(t *testing.T) {
@@ -64,7 +67,8 @@ func TestImmutableReviewRuntimeCapabilityIsClosedCatalogSet(t *testing.T) {
 			want := agent.ID == model.AgentClaudeCode ||
 				agent.ID == model.AgentOpenCode ||
 				agent.ID == model.AgentCodex ||
-				agent.ID == model.AgentPi
+				agent.ID == model.AgentPi ||
+				agent.ID == model.AgentZcode
 			if capability.Eligible != want || capability.supportsImmutableReceiptReview() != want {
 				t.Fatalf("runtime capability = %#v, supported = %t, want exposed = %t", capability, capability.supportsImmutableReceiptReview(), want)
 			}
@@ -181,6 +185,7 @@ func TestUnsupportedImmutableReviewTransportStopsBeforeRepositoryOrAuthority(t *
 // OPENCODE_DISABLE_EXTERNAL_SKILLS, which this test deliberately leaves unset.
 func TestSupportedImmutableReviewTransportReachesRepositoryValidation(t *testing.T) {
 	t.Setenv(reviewPiHostRelayContractEnvironment, reviewPiHostRelayContract)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
 	for _, test := range []struct {
 		name    string
 		runtime string
@@ -189,6 +194,7 @@ func TestSupportedImmutableReviewTransportReachesRepositoryValidation(t *testing
 		{name: "OpenCode", runtime: string(model.AgentOpenCode)},
 		{name: "Codex", runtime: string(model.AgentCodex)},
 		{name: "Pi", runtime: string(model.AgentPi)},
+		{name: "Zcode", runtime: string(model.AgentZcode)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var output bytes.Buffer
@@ -250,6 +256,7 @@ func TestV21RejectsDuplicateRuntimeAgentsBeforeRepositoryAccess(t *testing.T) {
 // the bundle may only declare what the boundary actually admits.
 func TestRegisteredRuntimeIdentitiesMatchCompiledTransportBoundary(t *testing.T) {
 	t.Setenv(reviewPiHostRelayContractEnvironment, reviewPiHostRelayContract)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
 	registered := reviewerprovider.RegisteredRuntimeIdentities()
 	supported := reviewTransportSupportedRuntimeIDs()
 	sort.Strings(registered)
@@ -277,6 +284,71 @@ func TestPiHostRelayContractHandshakeGatesAdmission(t *testing.T) {
 	t.Setenv(reviewPiHostRelayContractEnvironment, reviewPiHostRelayContract)
 	if capability := reviewImmutableRuntimeCapability(model.AgentPi); !capability.supportsImmutableReceiptReview() {
 		t.Fatalf("declared handshake refused: %#v", capability)
+	}
+}
+
+// TestZcodeHostRelayContractHandshakeGatesAdmission pins the version handshake
+// for the binary-owned ZCode Stop-hook host: without the exact declared relay
+// contract, Zcode is refused at admission before any authority work and never
+// appears among the suggested supported runtimes.
+func TestZcodeHostRelayContractHandshakeGatesAdmission(t *testing.T) {
+	for _, declared := range []string{"", "gentle-ai.zcode-relay/v0", "GENTLE-AI.ZCODE-RELAY/V1"} {
+		t.Setenv(reviewZcodeHostRelayContractEnvironment, declared)
+		capability := reviewImmutableRuntimeCapability(model.AgentZcode)
+		if capability.Eligible || capability.supportsImmutableReceiptReview() {
+			t.Fatalf("declared %q: capability = %#v, want fail-closed admission", declared, capability)
+		}
+		if slices.Contains(reviewTransportSupportedRuntimeIDs(), string(model.AgentZcode)) {
+			t.Fatalf("declared %q: refusal exits steer users toward an undeclared relay", declared)
+		}
+	}
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
+	if capability := reviewImmutableRuntimeCapability(model.AgentZcode); !capability.supportsImmutableReceiptReview() {
+		t.Fatalf("declared handshake refused: %#v", capability)
+	}
+}
+
+// TestReviewCaptureBoundRuntimeCapabilityAdmitsHostRelayIdentitiesFromBoundTransaction
+// extends issue #4256's bound-capture semantics to every host-relay runtime:
+// a capture command already carries its own bound transaction (--lineage,
+// --target, --expected-revision, --repository-context), so Zcode's capture
+// eligibility derives from that binding plus the compiled --agent capability
+// exactly like Pi's, with the relay handshake at most an optional extra
+// witness -- never the gate.
+func TestReviewCaptureBoundRuntimeCapabilityAdmitsHostRelayIdentitiesFromBoundTransaction(t *testing.T) {
+	for _, declared := range []struct{ pi, zcode string }{
+		{pi: "", zcode: ""},
+		{pi: reviewPiHostRelayContract, zcode: reviewZcodeHostRelayContract},
+	} {
+		t.Setenv(reviewPiHostRelayContractEnvironment, declared.pi)
+		t.Setenv(reviewZcodeHostRelayContractEnvironment, declared.zcode)
+		for _, test := range []struct {
+			name      string
+			runtime   model.AgentID
+			eligible  bool
+			transport reviewImmutableTransport
+		}{
+			{name: "Pi host relay", runtime: model.AgentPi, eligible: true, transport: reviewImmutableTransportPiHostRelay},
+			{name: "Zcode host relay", runtime: model.AgentZcode, eligible: true, transport: reviewImmutableTransportZcodeHostRelay},
+			{name: "Kilo stays refused", runtime: model.AgentKilocode, transport: reviewImmutableTransportUnsupported},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				capability := reviewCaptureBoundRuntimeCapability(test.runtime)
+				if capability.Eligible != test.eligible || capability.Transport != test.transport {
+					t.Fatalf("bound capture capability for %q = %#v, want eligible %t with transport %q", test.runtime, capability, test.eligible, test.transport)
+				}
+				identity, err := reviewCaptureRuntimeWithBoundTransport(string(test.runtime))
+				if test.eligible {
+					if err != nil || identity != test.runtime {
+						t.Fatalf("bound capture admission for %q = %q, %v", test.runtime, identity, err)
+					}
+					return
+				}
+				if err == nil || identity != "" {
+					t.Fatalf("unsupported bound capture runtime %q = %q, %v", test.runtime, identity, err)
+				}
+			})
+		}
 	}
 }
 

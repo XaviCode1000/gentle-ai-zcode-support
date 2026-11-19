@@ -8,12 +8,16 @@ package model
 // It is the single source of truth for that gate and must equal the runtimes
 // whose capability manifest advertises the review transport; a parity test in
 // agentguidance fails when the two drift. Pi is listed because it advertises
-// the transport, but its prompt and agents are owned by Gentle Shell.
+// the transport, but its prompt and agents are owned by Gentle Shell. Zcode is
+// listed because it advertises the transport through this binary's own
+// Stop-hook relay host, which forwards the Go-issued opaque prompts verbatim
+// and returns raw reviewer bytes through the exact capture operations.
 var receiptDrivenDevelopmentAgents = []AgentID{
 	AgentClaudeCode,
 	AgentCodex,
 	AgentOpenCode,
 	AgentPi,
+	AgentZcode,
 }
 
 // SupportsReceiptDrivenDevelopment reports whether agent receives

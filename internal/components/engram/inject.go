@@ -123,7 +123,9 @@ func engramOverlayJSON(agentID model.AgentID, cmd string) []byte {
 				},
 			},
 		}
-	} else if agentID == model.AgentOpenClaw {
+	} else if agentID == model.AgentOpenClaw || agentID == model.AgentZcode {
+		// ZCode shares OpenClaw's user-config shape: MCP servers live under
+		// the nested mcp.servers key of the agent's user configuration file.
 		cfg = map[string]any{
 			"mcp": map[string]any{
 				"servers": map[string]any{
@@ -822,7 +824,7 @@ func injectWithOptions(configHomeDir, promptDir string, adapter agents.Adapter, 
 		changed = changed || settingsWrite.Changed
 		files = append(files, settingsPath)
 
-	case model.StrategyMCPConfigFile:
+	case model.StrategyMCPConfigFile, model.StrategyMergeIntoUserConfig:
 		mcpPath := adapter.MCPConfigPath(configHomeDir, "engram")
 		if mcpPath == "" {
 			break
@@ -1397,7 +1399,7 @@ func existingMergedEngramCommand(raw []byte, agentID model.AgentID) (string, boo
 	switch agentID {
 	case model.AgentOpenCode:
 		server, _ = opencode.MCPEntry(root, "engram")
-	case model.AgentOpenClaw:
+	case model.AgentOpenClaw, model.AgentZcode:
 		mcp, ok := root["mcp"].(map[string]any)
 		if !ok {
 			return "", false

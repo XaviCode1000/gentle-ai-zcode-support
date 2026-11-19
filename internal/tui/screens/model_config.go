@@ -14,12 +14,13 @@ func ModelConfigOptions() []string {
 		"Configure Kiro models",
 		"Configure Codex models",
 		"Configure Antigravity models",
+		"Configure ZCode models",
 		"Back",
 	}
 }
 
 // RenderModelConfig renders the model configuration entry screen.
-// It lists the Claude, OpenCode, Kiro, Codex, and Antigravity pickers, then Back.
+// It lists the Claude, OpenCode, Kiro, Codex, Antigravity, and ZCode pickers, then Back.
 // cursor indicates which option is currently highlighted.
 func RenderModelConfig(cursor int) string {
 	var b strings.Builder

@@ -54,6 +54,10 @@ var codeGraphCompatibilityTable = map[model.AgentID]codeGraphCompatibility{
 	// it stays in the table so a future capability claim cannot silently
 	// bypass the exhaustive compatibility contract.
 	model.AgentConductor: excludedCompatibility(model.AgentConductor),
+	// ZCode has no upstream codegraph install target yet, so its wiring is
+	// reconciled locally: the canonical entry is merged into the nested
+	// mcp.servers key of ~/.zcode/cli/config.json (see zcode_codegraph.go).
+	model.AgentZcode: reconciledCompatibility(model.AgentZcode, ""),
 }
 
 func init() {

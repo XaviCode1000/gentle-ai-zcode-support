@@ -710,6 +710,7 @@ func tuiExecuteWithSDK(
 			installState.ClaudePhaseAssignments = claudePhaseState
 			installState.KiroModelAssignments = kiroAliasesToStrings(selection.KiroModelAssignments)
 			installState.AntigravityModelAssignments = model.AntigravityModelTiersToStrings(selection.AntigravityModelAssignments)
+			installState.ZcodeModelAssignments = model.ZcodeNormalizedAssignments(selection.ZcodeModelAssignments)
 			installState.CodexModelAssignments = codexEffortsToStrings(selection.CodexModelAssignments)
 			installState.CodexOrchestratorAssignment = codexOrchestratorToState(selection.CodexOrchestratorAssignment)
 			if codexServiceTier != nil { // only what engram actually left in config.toml
@@ -922,6 +923,9 @@ func applyOverrides(selection *model.Selection, overrides *model.SyncOverrides) 
 	if overrides.AntigravityModelAssignments != nil {
 		selection.AntigravityModelAssignments = overrides.AntigravityModelAssignments
 	}
+	if overrides.ZcodeModelAssignments != nil {
+		selection.ZcodeModelAssignments = overrides.ZcodeModelAssignments
+	}
 	if overrides.ClearCodexOrchestratorAssignment {
 		selection.CodexOrchestratorAssignment = nil
 		selection.ClearCodexOrchestratorAssignment = true
@@ -993,6 +997,9 @@ func loadPersistedAssignments(homeDir string, selection *model.Selection) {
 	if len(selection.AntigravityModelAssignments) == 0 {
 		selection.AntigravityModelAssignments = model.AntigravityModelTiersFromStrings(s.AntigravityModelAssignments)
 	}
+	if len(selection.ZcodeModelAssignments) == 0 {
+		selection.ZcodeModelAssignments = model.ZcodeNormalizedAssignments(s.ZcodeModelAssignments)
+	}
 	if len(selection.CodexModelAssignments) == 0 && len(s.CodexModelAssignments) > 0 {
 		m := make(map[string]model.CodexEffort, len(s.CodexModelAssignments))
 		for k, v := range s.CodexModelAssignments {
@@ -1038,13 +1045,14 @@ func persistAssignments(homeDir string, selection model.Selection) error {
 		selection.ClaudePhaseAssignments != nil ||
 		selection.KiroModelAssignments != nil ||
 		selection.AntigravityModelAssignments != nil ||
+		selection.ZcodeModelAssignments != nil ||
 		selection.ModelAssignments != nil ||
 		selection.CodexModelAssignments != nil ||
 		selection.CodexOrchestratorAssignment != nil ||
 		selection.ClearCodexOrchestratorAssignment ||
 		selection.CodexCarrilModelAssignments != nil ||
 		selection.CodexPhaseModelAssignments != nil
-	if len(selection.ClaudeModelAssignments) == 0 && len(selection.ClaudePhaseAssignments) == 0 && len(selection.KiroModelAssignments) == 0 && len(selection.ModelAssignments) == 0 && len(selection.CodexModelAssignments) == 0 && len(selection.CodexCarrilModelAssignments) == 0 && len(selection.CodexPhaseModelAssignments) == 0 && !hasAssignmentSignal {
+	if len(selection.ClaudeModelAssignments) == 0 && len(selection.ClaudePhaseAssignments) == 0 && len(selection.KiroModelAssignments) == 0 && len(selection.ZcodeModelAssignments) == 0 && len(selection.ModelAssignments) == 0 && len(selection.CodexModelAssignments) == 0 && len(selection.CodexCarrilModelAssignments) == 0 && len(selection.CodexPhaseModelAssignments) == 0 && !hasAssignmentSignal {
 		return nil
 	}
 	// The whole read-modify-write runs under the canonical install-state lock:
@@ -1084,6 +1092,13 @@ func persistAssignments(homeDir string, selection model.Selection) error {
 		}
 		if selection.AntigravityModelAssignments != nil {
 			current.AntigravityModelAssignments = model.AntigravityModelTiersToStrings(selection.AntigravityModelAssignments)
+		}
+		if selection.ZcodeModelAssignments != nil {
+			if len(selection.ZcodeModelAssignments) > 0 {
+				current.ZcodeModelAssignments = model.ZcodeNormalizedAssignments(selection.ZcodeModelAssignments)
+			} else {
+				current.ZcodeModelAssignments = nil
+			}
 		}
 		if selection.ClearCodexOrchestratorAssignment {
 			current.CodexOrchestratorAssignment = nil

@@ -72,6 +72,7 @@ const (
 	AgentTrae          AgentID = "trae-ide"
 	AgentHermes        AgentID = "hermes"
 	AgentConductor     AgentID = "conductor"
+	AgentZcode         AgentID = "zcode"
 )
 
 const AgentGitHubCopilotCLI AgentID = "github-copilot-cli"
@@ -146,6 +147,7 @@ const (
 	SkillRDDDefectWorkflow   SkillID = "rdd-defect-workflow"
 	SkillSystemicIssueTriage SkillID = "systemic-issue-triage"
 	SkillGentleAIBench       SkillID = "gentle-ai-bench"
+	SkillCodeMode            SkillID = "code-mode"
 )
 
 type PersonaID string
@@ -197,6 +199,11 @@ const (
 	// StrategyMergeIntoYAML merges MCP server blocks into a YAML config file using
 	// comment-preserving hand-rolled helpers (e.g., Hermes ~/.hermes/config.yaml).
 	StrategyMergeIntoYAML
+	// StrategyMergeIntoUserConfig merges MCP servers into the agent's user
+	// configuration file under the nested mcp.servers key, preserving all
+	// unrelated content (e.g., ZCode's ~/.zcode/cli/config.json, which also
+	// holds hooks and plugin state).
+	StrategyMergeIntoUserConfig
 )
 
 type PresetID string

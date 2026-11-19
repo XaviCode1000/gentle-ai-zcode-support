@@ -276,7 +276,7 @@ func TestBetaTargetBindsModuleAndFullCommit(t *testing.T) {
 	httpClient = server.Client()
 	httpClient.Transport = &testTransport{server: server, forwardRaw: true}
 	result := checkSingleTool(context.Background(), Tools[0], "3.0.0-0.20260614151827-6eff4a1ba110", system.PlatformProfile{})
-	want := "go install github.com/gentleman-programming/gentle-ai/v4/cmd/gentle-ai@" + sha
+	want := "go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@" + sha
 	if result.Status != UpdateAvailable || result.UpdateHint != want || result.BetaCommit != sha || result.BetaModulePath != "github.com/gentleman-programming/gentle-ai/v4" {
 		t.Fatalf("beta result = %+v; want %s", result, want)
 	}
@@ -1262,7 +1262,7 @@ func TestCheckFilteredWindowsGentleAIRequiresExactStableSourceTag(t *testing.T) 
 	}{
 		{
 			name: "before v5 publication", tag: "v4.6.0", wantLatest: "4.6.0",
-			wantCommand: "go install github.com/gentleman-programming/gentle-ai/v4/cmd/gentle-ai@v4.6.0",
+			wantCommand: "go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@v4.6.0",
 		},
 		{
 			name: "after v5 publication", tag: "v5.0.0", wantLatest: "5.0.0",

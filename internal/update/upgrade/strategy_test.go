@@ -151,7 +151,7 @@ func TestRunStrategy_GoInstallUpgradeCrossMajorDerivesSuffixFromVersion(t *testi
 		{
 			name:       "v3 binary targeting v4.0.0 composes /v4",
 			latestVer:  "4.0.0",
-			wantTarget: "github.com/gentleman-programming/gentle-ai/v4/cmd/gentle-ai@v4.0.0",
+			wantTarget: "github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@v4.0.0",
 		},
 		{
 			name:       "v3 binary targeting v2.0.0 composes /v2",
@@ -238,7 +238,7 @@ func TestRunStrategy_BetaGentleAISelfUpgradeUsesGoInstallMain(t *testing.T) {
 	if gotName != "go" {
 		t.Fatalf("exec name = %q, want %q", gotName, "go")
 	}
-	wantArgs := []string{"install", "github.com/gentleman-programming/gentle-ai/v4/cmd/gentle-ai@972997650b51abcdef0123456789abcdef012345"}
+	wantArgs := []string{"install", "github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@972997650b51abcdef0123456789abcdef012345"}
 	if len(gotArgs) != len(wantArgs) || gotArgs[0] != wantArgs[0] || gotArgs[1] != wantArgs[1] {
 		t.Fatalf("exec args = %v, want %v", gotArgs, wantArgs)
 	}

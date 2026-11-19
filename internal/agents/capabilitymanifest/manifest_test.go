@@ -202,12 +202,14 @@ func TestEveryManifestKeepsWorkRoutingDormantAndHashesCanonically(t *testing.T) 
 	t.Parallel()
 
 	const wantRoutingDigest = "sha256:1c343ca2792be730e02b35f1655a19884a2672dc0d2915ef2afb33b6ac01bc1c"
-	// Digests pin the four providers with an enforceable fresh-reviewer
+	// Digests pin the five providers with an enforceable fresh-reviewer
 	// boundary: Claude Code's generated reviewer has no live tools, OpenCode
 	// relays one ordinary task through Go-owned admission, Codex's provider
-	// subprocess reaches the same contract, and gentle-pi's host relay
+	// subprocess reaches the same contract, gentle-pi's host relay
 	// forwards the Go-issued opaque task to a fresh locked-down pi
-	// subprocess (gentle-pi#311, gentle-ai#3249).
+	// subprocess (gentle-pi#311, gentle-ai#3249), and Zcode's own managed
+	// Stop-hook host relays the same opaque task under its exact relay
+	// contract handshake.
 	wantManifestDigests := map[model.AgentID]string{
 		model.AgentAntigravity:   "sha256:1947b97234288cc5b5419df9d78efb219eb969b90ca620d0a6d6c53d7a91c395",
 		model.AgentClaudeCode:    "sha256:0644de1b6539cffee24ed3d673b450bf1f460fe5db7e8f05c5a0911aace8b280",
@@ -226,6 +228,7 @@ func TestEveryManifestKeepsWorkRoutingDormantAndHashesCanonically(t *testing.T) 
 		model.AgentTrae:          "sha256:6ee937b8a1a35f51dcb8db6d90b9f05a52b651cedff9d323dede48d9c4a3fde8",
 		model.AgentVSCodeCopilot: "sha256:cc800f1eca6d5ea36ae83ae4fd43b59223093196970bdfee59096c60fe22fffe",
 		model.AgentWindsurf:      "sha256:2ccb52ebf0926b16f39f59e3df4bbf392c7bdd7fcc76dfb38ee758574be3ad00",
+		model.AgentZcode:         "sha256:2f7a50259ee50864b8b5a50f7464bf31c0c1cd49b08ef6ab94e179273f2b8abf",
 	}
 
 	for agent, wantDigest := range wantManifestDigests {
@@ -244,7 +247,7 @@ func TestEveryManifestKeepsWorkRoutingDormantAndHashesCanonically(t *testing.T) 
 			if manifest.Advertises(ContractWorkRoutingV1) {
 				t.Fatal("work-routing must remain unadvertised before final activation")
 			}
-			wantImmutableExecutor := agent == model.AgentClaudeCode || agent == model.AgentOpenCode || agent == model.AgentCodex || agent == model.AgentPi
+			wantImmutableExecutor := agent == model.AgentClaudeCode || agent == model.AgentOpenCode || agent == model.AgentCodex || agent == model.AgentPi || agent == model.AgentZcode
 			if got := manifest.Advertises(ContractImmutableReviewExecutorV1); got != wantImmutableExecutor {
 				t.Fatalf("immutable reviewer execution advertised = %t, want %t", got, wantImmutableExecutor)
 			}
@@ -319,6 +322,7 @@ func TestEveryManifestDigestStaysByteStable(t *testing.T) {
 		model.AgentTrae:          "sha256:6ee937b8a1a35f51dcb8db6d90b9f05a52b651cedff9d323dede48d9c4a3fde8",
 		model.AgentVSCodeCopilot: "sha256:cc800f1eca6d5ea36ae83ae4fd43b59223093196970bdfee59096c60fe22fffe",
 		model.AgentWindsurf:      "sha256:2ccb52ebf0926b16f39f59e3df4bbf392c7bdd7fcc76dfb38ee758574be3ad00",
+		model.AgentZcode:         "sha256:2f7a50259ee50864b8b5a50f7464bf31c0c1cd49b08ef6ab94e179273f2b8abf",
 	}
 	wantNonPiDigests[model.AgentGitHubCopilotCLI] = "sha256:fbb2c100b08f1e5e1f8923dcc7d439f7fce516111d3b19081a9f216b8295ca01"
 
@@ -327,8 +331,8 @@ func TestEveryManifestDigestStaysByteStable(t *testing.T) {
 		nonPiAgents = append(nonPiAgents, agent)
 	}
 
-	if got := len(nonPiAgents); got != 17 {
-		t.Fatalf("want 17 non-Pi agents, got %d", got)
+	if got := len(nonPiAgents); got != 18 {
+		t.Fatalf("want 18 non-Pi agents, got %d", got)
 	}
 
 	for _, agent := range nonPiAgents {
@@ -350,7 +354,7 @@ func TestEveryManifestDigestStaysByteStable(t *testing.T) {
 }
 
 func TestReviewTransportAdvertisementIsClosedCatalogSet(t *testing.T) {
-	const wantExposed = 4
+	const wantExposed = 5
 
 	exposed := 0
 	for _, agent := range catalog.AllAgents() {
@@ -359,7 +363,8 @@ func TestReviewTransportAdvertisementIsClosedCatalogSet(t *testing.T) {
 			want := agent.ID == model.AgentClaudeCode ||
 				agent.ID == model.AgentOpenCode ||
 				agent.ID == model.AgentCodex ||
-				agent.ID == model.AgentPi
+				agent.ID == model.AgentPi ||
+				agent.ID == model.AgentZcode
 			if got := manifest.Advertises(ContractReviewTransportV1); got != want {
 				t.Fatalf("review transport advertised = %t, want %t", got, want)
 			}

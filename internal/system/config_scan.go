@@ -56,6 +56,7 @@ func knownAgentConfigDirs(homeDir string) []ConfigState {
 		{Agent: "hermes", Path: HermesConfigDir(homeDir)},
 		{Agent: "conductor", Path: filepath.Join(homeDir, ".conductor")},
 		{Agent: "github-copilot-cli", Path: copilotconfig.Root(homeDir)},
+		{Agent: "zcode", Path: filepath.Join(homeDir, ".zcode")},
 	}
 }
 

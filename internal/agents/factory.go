@@ -21,6 +21,7 @@ import (
 	"github.com/gentleman-programming/gentle-ai/v5/internal/agents/trae"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/agents/vscode"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/agents/windsurf"
+	"github.com/gentleman-programming/gentle-ai/v5/internal/agents/zcode"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/model"
 )
 
@@ -43,6 +44,7 @@ var defaultAgentIDs = []model.AgentID{
 	model.AgentHermes,
 	model.AgentConductor,
 	model.AgentGitHubCopilotCLI,
+	model.AgentZcode,
 }
 
 func NewAdapter(agent model.AgentID) (Adapter, error) {
@@ -83,6 +85,8 @@ func NewAdapter(agent model.AgentID) (Adapter, error) {
 		return conductor.NewAdapter(), nil
 	case model.AgentGitHubCopilotCLI:
 		return copilotcli.NewAdapter(), nil
+	case model.AgentZcode:
+		return zcode.NewAdapter(), nil
 	default:
 		return nil, AgentNotSupportedError{Agent: agent}
 	}

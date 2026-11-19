@@ -478,7 +478,7 @@ func reviewProviderRoleInputName(role reviewProviderRole) string {
 func reviewProviderRoleTransition(reason string, binding ReviewTransitionBinding, role reviewProviderRole, runtime model.AgentID, validation *reviewtransaction.TargetedValidationRequest) ReviewNextTransition {
 	switch {
 	case reviewProviderHostRelayMaterializeRuntime(runtime):
-		// The pi host relay never receives a Go-owned spawn (#4611): it
+		// A host relay never receives a Go-owned spawn (#4611): it
 		// materializes the opaque prompt itself and submits its own
 		// reviewer's raw result back through the submission descriptor.
 		input, err := reviewProviderRoleMaterializeSubmissionInput(binding, role, runtime, validation)
@@ -567,16 +567,16 @@ func reviewProviderCompiledRoleExecuteInput(binding ReviewTransitionBinding, rol
 	return input, nil
 }
 
-// reviewProviderRoleMaterializeSubmissionInput renders the one pi host-relay
-// collection input for a Go-issued non-lens provider role, mirroring
-// reviewCaptureInput's host-relay lens shape exactly: the materialize
-// arguments are only the prelude that prints the Go-materialized opaque role
-// prompt, and the submission descriptor -- the same binding tokens with the
-// raw provider result substituted into --input -- is what actually advances
-// authority. Go never spawns a process for this role (#4611): the host
-// materializes, runs its own reviewer out of process, and submits the raw
-// bytes back through --input, admitted by the same raw admitters --execute
-// used to feed.
+// reviewProviderRoleMaterializeSubmissionInput renders the one host-relay
+// (pi, zcode) collection input for a Go-issued non-lens provider role,
+// mirroring reviewCaptureInput's host-relay lens shape exactly: the
+// materialize arguments are only the prelude that prints the Go-materialized
+// opaque role prompt, and the submission descriptor -- the same binding
+// tokens with the raw provider result substituted into --input -- is what
+// actually advances authority. Go never spawns a process for this role
+// (#4611): the host materializes, runs its own reviewer out of process, and
+// submits the raw bytes back through --input, admitted by the same raw
+// admitters --execute used to feed.
 func reviewProviderRoleMaterializeSubmissionInput(binding ReviewTransitionBinding, role reviewProviderRole, runtime model.AgentID, validation *reviewtransaction.TargetedValidationRequest) (ReviewTransitionInput, error) {
 	arguments, input, err := reviewProviderRoleBindingArguments(binding, role, validation)
 	if err != nil {
@@ -781,14 +781,15 @@ func reviewCaptureInput(binding ReviewTransitionBinding, lens string, order int,
 		case reviewProviderCaptureRuntime(runtime[0]):
 			input.Arguments = append(input.Arguments, ReviewTransitionArgument{Name: "agent", Value: string(runtime[0])})
 		case reviewProviderHostRelayMaterializeRuntime(runtime[0]):
-			// The Pi host relay learns the whole flow from this one input: the
-			// materialize arguments are only the prelude that prints the
-			// Go-issued opaque prompt bytes for its fresh locked-down reviewer
-			// subprocess, and the submission descriptor -- the same binding and
-			// runtime tokens with the raw result substituted into --input -- is
-			// what actually advances reviewing authority. Keeping the runtime in
-			// the provider-owned submission lets a terminal closure issue its exact
-			// runtime-bound STATUS continuation without host reconstruction.
+			// A host relay (pi, zcode) learns the whole flow from this one
+			// input: the materialize arguments are only the prelude that prints
+			// the Go-issued opaque prompt bytes for its fresh locked-down
+			// reviewer subprocess, and the submission descriptor -- the same
+			// binding and runtime tokens with the raw result substituted into
+			// --input -- is what actually advances reviewing authority. Keeping
+			// the runtime in the provider-owned submission lets a terminal
+			// closure issue its exact runtime-bound STATUS continuation without
+			// host reconstruction.
 			// Snapshot only the binding arguments; runtime and materialize are appended after the submission is complete.
 			bindingArguments := input.Arguments
 			tokens := make([]string, 0, len(bindingArguments)+2)

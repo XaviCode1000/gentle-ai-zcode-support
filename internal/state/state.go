@@ -78,6 +78,11 @@ type InstallState struct {
 	// model tier (inherit|flash_lite|flash|pro). Absent = every role inherits.
 	AntigravityModelAssignments map[string]string `json:"antigravity_model_assignments,omitempty"`
 
+	// ZcodeModelAssignments maps ZCode phase names to a literal ZCode model id.
+	// "inherit" (or empty) omits the frontmatter model key so the subagent
+	// follows the primary agent's model; absent = every role inherits.
+	ZcodeModelAssignments map[string]string `json:"zcode_model_assignments,omitempty"`
+
 	// CodexModelAssignments maps SDD phase names to a Codex reasoning_effort value
 	// (low|medium|high|xhigh). Persisted so that `gentle-ai sync` preserves the
 	// user's per-phase effort preset instead of falling back to Recommended.
@@ -313,6 +318,7 @@ func MergeAgents(existing InstallState, newAgents []string) InstallState {
 		ClaudePhaseAssignments:      existing.ClaudePhaseAssignments,
 		KiroModelAssignments:        existing.KiroModelAssignments,
 		AntigravityModelAssignments: existing.AntigravityModelAssignments,
+		ZcodeModelAssignments:       existing.ZcodeModelAssignments,
 		CodexModelAssignments:       existing.CodexModelAssignments,
 		CodexOrchestratorAssignment: existing.CodexOrchestratorAssignment,
 		CodexServiceTier:            existing.CodexServiceTier,

@@ -374,6 +374,10 @@ func TestReviewCaptureRefuterMaterializeRefusesCompletePromptOverRuntimeBudget(t
 }
 
 func TestReviewCaptureRefuterRefusals(t *testing.T) {
+	// The zcode host relay shares every refusal row below with pi through the
+	// symmetric runtime gates; its handshake is exported exactly like the pi
+	// one so its host-mediated --execute refusal fires the same way.
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
 	fakeBinding := []string{
 		"--repository-context", "rctx1_" + strings.Repeat("0", 64),
 		"--lineage", "role-materialize-refusals", "--target", "sha256:" + strings.Repeat("0", 64),
@@ -486,6 +490,28 @@ func TestReviewCaptureRefuterRefusals(t *testing.T) {
 			name: "execution from pi runtime is host-mediated", env: reviewPiHostRelayContract,
 			argv: append(slices.Clone(fakeBinding), "--agent", string(model.AgentPi), "--execute=true"),
 			want: "host-mediated",
+		},
+		{
+			// Same host-mediated guarantee as the pi row above once the zcode
+			// host relay collects non-lens roles: Go never spawns a process
+			// for it either (#4611).
+			name: "execution from zcode runtime is host-mediated", env: reviewPiHostRelayContract,
+			argv: append(slices.Clone(fakeBinding), "--agent", string(model.AgentZcode), "--execute=true"),
+			want: "host-mediated",
+		},
+		{
+			// The zcode host relay materializes and submits exactly like pi:
+			// with a fake binding the refusal is the repository-context
+			// check's own, never an admission gate keyed on the relay
+			// handshake env var (issue #4256).
+			name: "materialize from zcode runtime reaches the binding check", env: reviewPiHostRelayContract,
+			argv: append(slices.Clone(fakeBinding), "--agent", string(model.AgentZcode), "--materialize=true"),
+			want: "rctx2_binding_unusable",
+		},
+		{
+			name: "input from zcode runtime reaches the binding check", env: reviewPiHostRelayContract,
+			argv: append(slices.Clone(fakeBinding), "--agent", string(model.AgentZcode), "--input", "-"),
+			want: "rctx2_binding_unusable",
 		},
 		{
 			// Same as the materialize case above: the fake binding is
@@ -970,4 +996,121 @@ func TestReviewProviderMaterializeEvidenceSummarizesGeneratedPaths(t *testing.T)
 	if !ok || !strings.Contains(authored, "+func Token() string") {
 		t.Fatalf("authored path lost its complete patch: %q", authored)
 	}
+}
+
+// TestReviewCaptureRefuterMaterializePrintsZcodeProviderTaskWithoutCapturing
+// mirrors the Pi host-relay materialize contract for the Zcode Stop-hook host:
+// `review capture-refuter --agent zcode --materialize=true` prints the
+// Go-materialized refuter request raw, deterministically, and captures
+// nothing.
+func TestReviewCaptureRefuterMaterializePrintsZcodeProviderTaskWithoutCapturing(t *testing.T) {
+	reviewEnabledHome(t)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
+	repo, store, record, _ := piRefuterReview(t)
+	handle := rctx2ReviewRepositoryContextForTest(t, repo, reviewtransaction.ReviewRepositoryContextBinding{
+		LineageID: record.State.LineageID, TargetIdentity: record.State.InitialSnapshot.Identity, Revision: record.State.CapturePhaseRevision,
+	})
+	binding := piRefuterBinding(repo, record, handle)
+
+	var first bytes.Buffer
+	if err := RunReview(append(append([]string{"capture-refuter"}, binding...), "--agent", string(model.AgentZcode), "--materialize=true"), &first); err != nil {
+		t.Fatal(err)
+	}
+	request, err := reviewProviderNewRefuterRequest(t.Context(), repo, store.Dir, record.State, record.State.CapturePhaseRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first.Bytes(), request.Invocation.Prompt()) {
+		t.Fatalf("materialized bytes diverged from the Go-materialized refuter request\nmaterialize:\n%s\nnative:\n%s", first.Bytes(), request.Invocation.Prompt())
+	}
+	var second bytes.Buffer
+	if err := RunReview(append(append([]string{"capture-refuter"}, binding...), "--agent", string(model.AgentZcode), "--materialize=true"), &second); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first.Bytes(), second.Bytes()) {
+		t.Fatal("repeated refuter materialization changed the provider task bytes")
+	}
+	current, err := store.Load()
+	if err != nil || recordHasAdmittedRole(current.State, reviewtransaction.CompactRoleRefuter) {
+		t.Fatalf("refuter materialize mutated compact authority: %#v, %v", current, err)
+	}
+}
+
+// TestReviewCaptureRefuterInputSubmitsZcodeHostRunResultAndClosesTheSlot is
+// the Zcode twin of the Pi #4611 submission: the Stop-hook host materializes
+// the refuter prompt, runs its own reviewer out of process, and submits only
+// the raw bytes through --input. Go never spawns anything for this submission,
+// and admission and closure land exactly where --execute used to land them for
+// a compiled runtime.
+func TestReviewCaptureRefuterInputSubmitsZcodeHostRunResultAndClosesTheSlot(t *testing.T) {
+	reviewEnabledHome(t)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
+	repo, store, record, handle := piRefuterReview(t)
+	binding := piRefuterBinding(repo, record, handle)
+	input := filepath.Join(t.TempDir(), "refuter-result.json")
+	if err := os.WriteFile(input, piRefuterRawResult(t, repo, store, record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	submit := append(append([]string{"capture-refuter"}, binding...), "--agent", string(model.AgentZcode), "--input", input)
+	var output bytes.Buffer
+	if err := RunReview(submit, &output); err != nil {
+		t.Fatal(err)
+	}
+	var terminal reviewLastEventClosureResult
+	decodeStrictReviewJSON(t, output.Bytes(), &terminal)
+	if terminal.Schema != reviewLastEventClosureSchema || terminal.Operation != reviewCaptureRefuterCaptureOperation ||
+		terminal.LineageID != record.State.LineageID || terminal.State != reviewtransaction.StateCorrectionRequired {
+		t.Fatalf("refuter --input closure = %#v", terminal)
+	}
+	final, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := reviewProviderNewRefuterRequest(t.Context(), repo, store.Dir, record.State, record.State.CapturePhaseRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, captured := final.State.AdmittedRoleResult(reviewtransaction.CompactRoleRefuter, record.State.CapturePhaseRevision, record.State.InitialSnapshot.Identity, request.RequestHash); !captured {
+		t.Fatal("refuter --input submission did not merge an in-record role value")
+	}
+}
+
+// TestReviewCaptureValidationInputSubmitsZcodeHostRunResultAndCloses is the
+// Zcode twin of capture-validation's Pi submission: --input carries the frozen
+// --request-hash binding exactly like --execute does, submits without
+// invoking any adapter, and closes the bounded correction on its terminal
+// capture.
+func TestReviewCaptureValidationInputSubmitsZcodeHostRunResultAndCloses(t *testing.T) {
+	reviewEnabledHome(t)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
+	repo, lineage, request := providerCorrectionReadyWithoutVerificationEvidence(t)
+	store, err := reviewtransaction.CompactAuthoritativeStore(t.Context(), repo, lineage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := []string{
+		"--cwd", repo, "--lineage", lineage,
+		"--target", request.CorrectionTargetIdentity, "--expected-revision", record.State.CapturePhaseRevision,
+		"--request-hash", request.RequestHash,
+	}
+	input := filepath.Join(t.TempDir(), "validation-result.json")
+	if err := os.WriteFile(input, providerTargetedValidationPayload(t, request), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	submit := append(append([]string{"capture-validation"}, binding...), "--agent", string(model.AgentZcode), "--input", input)
+	var output bytes.Buffer
+	if err := RunReview(submit, &output); err != nil {
+		t.Fatal(err)
+	}
+	var closure reviewLastEventClosureResult
+	decodeStrictReviewJSON(t, output.Bytes(), &closure)
+	if closure.Schema != reviewLastEventClosureSchema || closure.Operation != "review/capture-validation" ||
+		closure.LineageID != lineage || closure.State != reviewtransaction.StateApproved {
+		t.Fatalf("validation --input closure = %#v", closure)
+	}
+	assertApprovedCompactAuthorityBurned(t, store, lineage)
 }

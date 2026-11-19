@@ -8,21 +8,21 @@ import (
 // ─── ModelConfigOptions ────────────────────────────────────────────────────
 
 // TestModelConfigOptions_Count verifies that ModelConfigOptions returns exactly
-// 6 items: Claude, OpenCode, Kiro, Codex, Antigravity, and Back.
+// 7 items: Claude, OpenCode, Kiro, Codex, Antigravity, ZCode, and Back.
 func TestModelConfigOptions_Count(t *testing.T) {
 	opts := ModelConfigOptions()
-	if len(opts) != 6 {
-		t.Fatalf("ModelConfigOptions() len = %d, want 6; got %v", len(opts), opts)
+	if len(opts) != 7 {
+		t.Fatalf("ModelConfigOptions() len = %d, want 7; got %v", len(opts), opts)
 	}
 }
 
 // TestModelConfigOptions_Order verifies the exact order of options:
-// Claude → OpenCode → Kiro → Codex → Antigravity → Back.
+// Claude → OpenCode → Kiro → Codex → Antigravity → ZCode → Back.
 func TestModelConfigOptions_Order(t *testing.T) {
 	opts := ModelConfigOptions()
 
 	// wantKeywords defines the expected order by a unique keyword per option.
-	wantKeywords := []string{"Claude", "OpenCode", "Kiro", "Codex", "Antigravity", "Back"}
+	wantKeywords := []string{"Claude", "OpenCode", "Kiro", "Codex", "Antigravity", "ZCode", "Back"}
 
 	if len(opts) != len(wantKeywords) {
 		t.Fatalf("ModelConfigOptions() len = %d, want %d; got %v", len(opts), len(wantKeywords), opts)
@@ -46,6 +46,9 @@ func TestModelConfigOptions_ContainsCodex(t *testing.T) {
 	}
 	if !strings.Contains(opts[4], "Antigravity") {
 		t.Errorf("ModelConfigOptions()[4] = %q, want 'Antigravity'", opts[4])
+	}
+	if !strings.Contains(opts[5], "ZCode") {
+		t.Errorf("ModelConfigOptions()[5] = %q, want 'ZCode'", opts[5])
 	}
 }
 

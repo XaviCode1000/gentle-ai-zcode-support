@@ -77,6 +77,8 @@ var moduleVariantInputs = []moduleVariantInput{
 	{id: "trae-ide/small", agent: model.AgentTrae, capability: "small", asset: "generic/orchestrator.md"},
 	{id: "github-copilot-cli/capable", agent: model.AgentGitHubCopilotCLI, asset: "generic/orchestrator.md"},
 	{id: "github-copilot-cli/small", agent: model.AgentGitHubCopilotCLI, capability: "small", asset: "generic/orchestrator.md"},
+	{id: "zcode/capable", agent: model.AgentZcode, asset: "generic/orchestrator.md"},
+	{id: "zcode/small", agent: model.AgentZcode, capability: "small", asset: "generic/orchestrator.md"},
 }
 
 type moduleVariant struct {

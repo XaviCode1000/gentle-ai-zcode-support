@@ -193,9 +193,9 @@ func RunReviewCaptureResult(args []string, stdout io.Writer) error {
 		// not reviewRuntimeWithImmutableTransport (issue #4256): this call
 		// already carries a bound transaction (--lineage, --target,
 		// --expected-revision, --repository-context, all required above), so
-		// Pi's eligibility derives from that binding and the compiled --agent
-		// capability instead of the host-relay handshake env var that
-		// review start/status negotiation still requires.
+		// a host-relay runtime's eligibility derives from that binding and the
+		// compiled --agent capability instead of the host-relay handshake env
+		// var that review start/status negotiation still requires.
 		if _, err := reviewCaptureRuntimeWithBoundTransport(string(providerRuntime)); err != nil {
 			return reviewPreflightError(err)
 		}
@@ -206,7 +206,8 @@ func RunReviewCaptureResult(args []string, stdout io.Writer) error {
 		// reviewer. Both state what the caller passed, what the runtime's
 		// compiled transport is, and the one form that would be accepted.
 		providerTransport := reviewCaptureBoundRuntimeCapability(providerRuntime).Transport
-		isHostRelayMaterializeTransport := providerTransport == reviewImmutableTransportPiHostRelay
+		isHostRelayMaterializeTransport := providerTransport == reviewImmutableTransportPiHostRelay ||
+			providerTransport == reviewImmutableTransportZcodeHostRelay
 		if *materialize {
 			if reviewProviderCaptureRuntime(providerRuntime) {
 				return reviewPreflightError(fmt.Errorf("review capture-result --materialize is unavailable for %q: a compiled runtime materializes internally; run the capture operation without --materialize", providerRuntime)) // refusal:by-design operator-knowledge: compiled subprocess adapters already receive the Go-materialized request in-process

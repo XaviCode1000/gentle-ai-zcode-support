@@ -15,6 +15,8 @@ import (
 
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/gentleman-programming/gentle-ai/v5/internal/model"
+	"github.com/gentleman-programming/gentle-ai/v5/internal/reviewerprovider"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/reviewtransaction"
 )
 
@@ -1033,4 +1035,144 @@ func reviewSchemaRegexpEngine(pattern string) (jsonschema.Regexp, error) {
 		return nil, err
 	}
 	return reviewSchemaRegexp{pattern: pattern, re: re}, nil
+}
+
+// reviewHostRelayMaterializeRenderingAssertions pins the shared materialize
+// submission shape every host-relay runtime renders: the collect input ends
+// in the materialize prelude, and its submission descriptor repeats every
+// binding token including --agent with the raw result substituted into
+// --input, dropping only the read-only prelude selector.
+func reviewHostRelayMaterializeRenderingAssertions(t *testing.T, runtime model.AgentID, input ReviewTransitionInput, wantOperationToken, wantSchema string) {
+	t.Helper()
+	if input.ProviderTask != nil || input.Submission == nil {
+		t.Fatalf("%s host relay collect input = %#v, want a submission descriptor and no provider task", runtime, input)
+	}
+	tokens := map[string]string{}
+	for _, argument := range input.Arguments {
+		tokens[argument.Name] = argument.Token
+	}
+	if tokens["agent"] != "--agent="+string(runtime) || tokens["materialize"] != "--materialize=true" {
+		t.Fatalf("%s host relay materialize prelude = %#v", runtime, input.Arguments)
+	}
+	wantTokens := make([]string, 0, len(input.Arguments))
+	for _, argument := range input.Arguments {
+		if argument.Name != "materialize" {
+			wantTokens = append(wantTokens, argument.Token)
+		}
+	}
+	wantTokens = append(wantTokens, "--input="+reviewSubmissionValuePlaceholder)
+	if input.Submission.OperationToken != wantOperationToken ||
+		!slices.Equal(input.Submission.ArgumentTokens, wantTokens) || len(input.Submission.Values) != 0 ||
+		input.Submission.Value == nil || input.Submission.Value.Slot != input.Name ||
+		input.Submission.Value.Domain != "artifact_path_or_stdin" || input.Submission.Value.Schema != wantSchema ||
+		input.Submission.Value.SubstitutionLocation != len(wantTokens)-1 {
+		t.Fatalf("%s host relay submission = %#v, want tokens %v", runtime, input.Submission, wantTokens)
+	}
+}
+
+// TestReviewNextTransitionLensCollectRendersZcodeHostRelayMaterializeSubmission
+// pins the Zcode host-relay twin of the Pi lens collect: `review status
+// --next-transition` renders the materialize prelude plus the submission
+// descriptor, byte-shape identical to Pi's apart from the --agent token, so
+// the Zcode Stop-hook host can collect reviewer results exactly like
+// gentle-pi does.
+func TestReviewNextTransitionLensCollectRendersZcodeHostRelayMaterializeSubmission(t *testing.T) {
+	t.Setenv(reviewPiHostRelayContractEnvironment, reviewPiHostRelayContract)
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
+	status := ReviewTargetStatusResult{
+		Applicability:  reviewtransaction.TargetApplicabilityCurrent,
+		TargetIdentity: "sha256:" + strings.Repeat("b", 64),
+		Authority:      &ReviewTargetStatusAuthority{LineageID: "review-zcode-relay", Revision: "sha256:" + strings.Repeat("a", 64), State: reviewtransaction.StateReviewing},
+		Frozen:         &ReviewTargetStatusFrozen{Tier: reviewtransaction.RiskMedium},
+		Projection:     ReviewTargetStatusProjection{Projection: reviewtransaction.ProjectionWorkspace},
+	}
+	lenses := []string{reviewtransaction.LensReliability}
+	status.repositoryRoot = "/review-next-transition-repo"
+	render := func(runtime model.AgentID) ReviewTransitionInput {
+		t.Helper()
+		got := newReviewNextTransition(status, lenses, nil, nil, reviewNextTransitionInput{
+			RuntimeAgent:      runtime,
+			RepositoryContext: "rctx1_" + strings.Repeat("d", 64),
+			CaptureContext:    nextTransitionTestCaptureContext(t, status, lenses),
+		})
+		if got.Kind != reviewNextTransitionCollect || got.Collect == nil || len(got.Collect.Inputs) != 1 {
+			t.Fatalf("%s host relay transition = %#v, want one capture input", runtime, got)
+		}
+		if err := got.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		input := got.Collect.Inputs[0]
+		if input.CaptureOperation != reviewCaptureResultCaptureOperation || input.Schema != reviewReviewerSchemaID {
+			t.Fatalf("%s host relay capture input = %#v", runtime, input)
+		}
+		return input
+	}
+	for _, runtime := range []model.AgentID{model.AgentPi, model.AgentZcode} {
+		t.Run(string(runtime), func(t *testing.T) {
+			reviewHostRelayMaterializeRenderingAssertions(t, runtime, render(runtime), "capture-result", reviewReviewerSchemaID)
+		})
+	}
+	pi, zcode := render(model.AgentPi), render(model.AgentZcode)
+	submissionTokensWithoutAgent := func(input ReviewTransitionInput) []string {
+		tokens := make([]string, 0, len(input.Submission.ArgumentTokens))
+		for _, token := range input.Submission.ArgumentTokens {
+			if !strings.HasPrefix(token, "--agent=") {
+				tokens = append(tokens, token)
+			}
+		}
+		return tokens
+	}
+	if !slices.Equal(submissionTokensWithoutAgent(pi), submissionTokensWithoutAgent(zcode)) {
+		t.Fatalf("zcode submission diverged from pi's byte shape: pi %v, zcode %v", pi.Submission.ArgumentTokens, zcode.Submission.ArgumentTokens)
+	}
+}
+
+// TestReviewProviderRoleTransitionRendersZcodeHostRelayMaterializeSubmission
+// pins the Zcode twin of the Pi refuter and targeted-validator rendering: the
+// materialize prelude prints the Go-issued opaque role prompt and the
+// submission descriptor repeats every binding token including --agent with
+// the raw result substituted into --input. Go never spawns a process for a
+// host-relay runtime (#4611); the Zcode Stop-hook host materializes, runs its
+// own reviewer, and submits the raw bytes.
+func TestReviewProviderRoleTransitionRendersZcodeHostRelayMaterializeSubmission(t *testing.T) {
+	t.Setenv(reviewZcodeHostRelayContractEnvironment, reviewZcodeHostRelayContract)
+	binding := ReviewTransitionBinding{
+		LineageID: "review-zcode-roles", Revision: "sha256:" + strings.Repeat("a", 64),
+		TargetIdentity: "sha256:" + strings.Repeat("b", 64), RepositoryContext: "rctx1_" + strings.Repeat("d", 64),
+	}
+	validation := &reviewtransaction.TargetedValidationRequest{
+		RequestHash: "sha256:" + strings.Repeat("e", 64), CorrectionTargetIdentity: binding.TargetIdentity,
+	}
+	for _, test := range []struct {
+		name              string
+		role              reviewProviderRole
+		validation        *reviewtransaction.TargetedValidationRequest
+		wantSchema        string
+		wantOperation     string
+		wantOperationName string
+	}{
+		{name: "refuter round", role: reviewerprovider.RoleRefuter, wantSchema: reviewRefuterSchemaID, wantOperation: reviewCaptureRefuterCaptureOperation, wantOperationName: "capture-refuter"},
+		{name: "validation round", role: reviewerprovider.RoleTargetedValidator, validation: validation, wantSchema: reviewValidatorSchemaID, wantOperation: reviewCaptureValidationCaptureOperation, wantOperationName: "capture-validation"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := reviewProviderRoleTransition("provider_role_required", binding, test.role, model.AgentZcode, test.validation)
+			if got.Kind != reviewNextTransitionCollect || got.Collect == nil || len(got.Collect.Inputs) != 1 {
+				t.Fatalf("zcode %s transition = %#v, want one collect input", test.role, got)
+			}
+			input := got.Collect.Inputs[0]
+			if input.CaptureOperation != test.wantOperation || input.Schema != test.wantSchema {
+				t.Fatalf("zcode %s collect input = %#v", test.role, input)
+			}
+			reviewHostRelayMaterializeRenderingAssertions(t, model.AgentZcode, input, test.wantOperationName, test.wantSchema)
+			if test.validation != nil {
+				tokens := map[string]string{}
+				for _, argument := range input.Arguments {
+					tokens[argument.Name] = argument.Token
+				}
+				if input.ValidationRequest != test.validation || tokens["request-hash"] != "--request-hash="+test.validation.RequestHash {
+					t.Fatalf("zcode validation round lost its frozen request binding: %#v", input)
+				}
+			}
+		})
+	}
 }

@@ -33,6 +33,7 @@ import (
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/opencoderuntimeplugins"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/persona"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/reviewassets"
+	"github.com/gentleman-programming/gentle-ai/v5/internal/components/reviewrelay"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/telemetryruntime"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/model"
 	opencodeactivation "github.com/gentleman-programming/gentle-ai/v5/internal/opencode"
@@ -7460,5 +7461,110 @@ func TestSyncDriftedOpenCodePluginIsScopedAndTheRestOfSyncRuns(t *testing.T) {
 		if !strings.Contains(report, want) {
 			t.Errorf("sync report missing %q:\n%s", want, report)
 		}
+	}
+}
+
+// TestZcodeReviewRelaySyncStepConvergesTheHookHost is the T19d wiring proof:
+// sync reconciles the ZCode review-relay Stop-hook host — the hook script
+// lands under the state home with the owning binary path and the isolated
+// state home baked in, and the canonical Stop entry lands in the ZCode user
+// configuration. A second run is dormant, and the reported changed files are
+// exactly the two managed paths.
+func TestZcodeReviewRelaySyncStepConvergesTheHookHost(t *testing.T) {
+	home := t.TempDir()
+	configDir := filepath.Join(home, ".zcode", "cli")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(configDir, "config.json")
+	if err := os.WriteFile(configPath, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stateHome := state.Dir(home)
+	scriptPath := reviewrelay.ZcodeReviewRelayScriptPath(stateHome)
+
+	var changed []string
+	step := zcodeReviewRelaySyncStep{
+		id: "sync:agent:zcode-review-relay", homeDir: home, changedFiles: &changed,
+	}
+	if err := step.Run(); err != nil {
+		t.Fatalf("zcode review relay sync Run() = %v", err)
+	}
+	if !slices.Contains(changed, scriptPath) || !slices.Contains(changed, configPath) || len(changed) != 2 {
+		t.Fatalf("changed files = %v, want exactly the script and the user config", changed)
+	}
+	info, err := os.Stat(scriptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o755 {
+		t.Fatalf("relay script mode = %v, want 0o755 so the process hook can execute it", info.Mode().Perm())
+	}
+	rendered, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(rendered, []byte("@@GENTLE_AI")) {
+		t.Fatal("written relay script still carries an unsubstituted placeholder")
+	}
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(raw, &document); err != nil {
+		t.Fatalf("synced config is not valid JSON: %v", err)
+	}
+	hooks, ok := document["hooks"].(map[string]any)
+	if !ok || hooks["enabled"] != true {
+		t.Fatalf("synced hooks = %#v, want enabled:true", document["hooks"])
+	}
+	stop, ok := hooks["events"].(map[string]any)["Stop"].([]any)
+	if !ok || len(stop) != 1 {
+		t.Fatalf("synced hooks.events.Stop = %#v, want exactly the canonical entry", hooks["events"])
+	}
+	inner := stop[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)
+	if inner["type"] != "process" || inner["command"] != scriptPath {
+		t.Fatalf("canonical hook entry = %#v, want a process hook on %q", inner, scriptPath)
+	}
+	if reviewrelay.NeedsZcodeReviewRelayReconcile(home, stateHome) {
+		t.Fatal("relay still needs a reconcile after the sync step ran")
+	}
+
+	changed = nil
+	if err := step.Run(); err != nil {
+		t.Fatalf("second zcode review relay sync Run() = %v", err)
+	}
+	if len(changed) != 0 {
+		t.Fatalf("second run changed files: %v, want a dormant no-op", changed)
+	}
+}
+
+// TestZcodeReviewRelaySyncStepRefusesMalformedConfigWithoutWrites pins the
+// fail-closed wiring: a malformed user configuration is refused before any
+// managed file is written, and no changed file is reported.
+func TestZcodeReviewRelaySyncStepRefusesMalformedConfigWithoutWrites(t *testing.T) {
+	home := t.TempDir()
+	configDir := filepath.Join(home, ".zcode", "cli")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "config.json"), []byte("{ not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var changed []string
+	step := zcodeReviewRelaySyncStep{
+		id: "sync:agent:zcode-review-relay", homeDir: home, changedFiles: &changed,
+	}
+	err := step.Run()
+	if err == nil || !strings.Contains(err.Error(), "strict JSON") {
+		t.Fatalf("malformed config Run() = %v, want the strict-JSON refusal", err)
+	}
+	if len(changed) != 0 {
+		t.Fatalf("refused sync reported changes: %v", changed)
+	}
+	if _, err := os.Stat(reviewrelay.ZcodeReviewRelayScriptPath(state.Dir(home))); !os.IsNotExist(err) {
+		t.Fatalf("refused sync wrote the relay script anyway: %v", err)
 	}
 }

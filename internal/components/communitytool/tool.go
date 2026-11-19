@@ -220,6 +220,10 @@ func InstallWithOptions(id model.CommunityToolID, workspaceDir string, options I
 		if piResult != nil {
 			result.ManualActions = append(result.ManualActions, piResult.ManualActions...)
 		}
+		zcodeResult, err := ReconcileZcodeCodeGraph(homeDir)
+		if err != nil {
+			return rollback(err)
+		}
 		after := DetectStatus(id, homeDir, detector)
 		result.StatusAfter = &after
 		if err := validateCodeGraphInstallStatus(after); err != nil {
@@ -234,7 +238,7 @@ func InstallWithOptions(id model.CommunityToolID, workspaceDir string, options I
 		}
 		if piPending {
 			result.ManualActions = append(result.ManualActions, "CodeGraph configuration is reconciled for all detected supported agents. Pi activation health remains pending.")
-		} else if openCodeResult.Changed || guidanceResult.Changed {
+		} else if openCodeResult.Changed || guidanceResult.Changed || zcodeResult.Changed {
 			result.ManualActions = append(result.ManualActions, "CodeGraph is already available and MCP-configured. Agent guidance was updated so enabled agents lazily initialize project indexes when needed.")
 		} else {
 			result.ManualActions = append(result.ManualActions, "CodeGraph is already available and configured for all detected supported agents. No changes were needed.")
@@ -327,6 +331,9 @@ func InstallWithOptions(id model.CommunityToolID, workspaceDir string, options I
 	result.PiCodeGraph = piResult
 	if piResult != nil {
 		result.ManualActions = append(result.ManualActions, piResult.ManualActions...)
+	}
+	if _, err := ReconcileZcodeCodeGraph(homeDir); err != nil {
+		return rollback(err)
 	}
 	after := DetectStatus(id, homeDir, detector)
 	result.StatusAfter = &after

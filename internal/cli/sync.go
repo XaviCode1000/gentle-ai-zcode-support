@@ -19,6 +19,7 @@ import (
 
 	"github.com/gentleman-programming/gentle-ai/v5/internal/agents"
 	opencodeagent "github.com/gentleman-programming/gentle-ai/v5/internal/agents/opencode"
+	zcodeagent "github.com/gentleman-programming/gentle-ai/v5/internal/agents/zcode"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/backup"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/agentguidance"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/communitytool"
@@ -32,6 +33,7 @@ import (
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/permissions"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/persona"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/reviewassets"
+	"github.com/gentleman-programming/gentle-ai/v5/internal/components/reviewrelay"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/skills"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/telemetryruntime"
 	"github.com/gentleman-programming/gentle-ai/v5/internal/components/theme"
@@ -683,6 +685,21 @@ func (r *syncRuntime) stagePlan() pipeline.StagePlan {
 			agents:       r.agentIDs,
 			changedFiles: &r.changedFiles,
 			skipped:      &r.skippedParts,
+		})
+	}
+
+	// The ZCode review relay is a versioned runtime artifact tied to the
+	// installed binary, exactly like the managed plugins above: its Stop-hook
+	// script bakes the owning binary path and the isolated state home at write
+	// time, and a rebuild drifts both. Sync converges it only when a zcode
+	// sync runs, and the relay degrades to a dormant no-op without jq — the
+	// one external tool its script needs — so an absent jq is never a sync
+	// failure and never fabricates review content.
+	if r.scope == ScopeGlobal && slices.Contains(r.agentIDs, model.AgentZcode) {
+		apply = append(apply, &zcodeReviewRelaySyncStep{
+			id:           "sync:agent:zcode-review-relay",
+			homeDir:      r.homeDir,
+			changedFiles: &r.changedFiles,
 		})
 	}
 
@@ -1412,6 +1429,56 @@ func (s *codeGraphGuidanceSyncStep) Run() (runErr error) {
 }
 
 func (s *codeGraphGuidanceSyncStep) Rollback() error {
+	return restoreSyncFiles(s.before)
+}
+
+// zcodeReviewRelaySyncStep converges the ZCode review-relay Stop-hook host:
+// the hook script rendered from the embedded asset with the owning binary
+// path and the isolated state home baked in, plus the canonical Stop entry in
+// the ZCode user configuration. Go owns prompt materialization, admission,
+// budgets, receipts, and gates; this step only reconciles the host around
+// them. The relay degrades to a dormant no-op without jq — the one external
+// tool its script needs — so an absent jq is never a sync failure and never
+// fabricates review content.
+type zcodeReviewRelaySyncStep struct {
+	id           string
+	homeDir      string
+	changedFiles *[]string
+
+	before map[string]syncFileSnapshot
+}
+
+func (s *zcodeReviewRelaySyncStep) ID() string {
+	return s.id
+}
+
+func (s *zcodeReviewRelaySyncStep) Run() (runErr error) {
+	stateHome := state.Dir(s.homeDir)
+	before, err := snapshotSyncFiles([]string{
+		reviewrelay.ZcodeReviewRelayScriptPath(stateHome),
+		zcodeagent.NewAdapter().SettingsPath(s.homeDir),
+	})
+	if err != nil {
+		return err
+	}
+	s.before = before
+	defer func() {
+		if runErr != nil {
+			runErr = errors.Join(runErr, restoreSyncFiles(s.before))
+		}
+	}()
+
+	result, err := reviewrelay.ReconcileZcodeReviewRelay(s.homeDir, stateHome)
+	if err != nil {
+		return fmt.Errorf("sync zcode review relay: %w", err)
+	}
+	if s.changedFiles != nil && result.Changed {
+		*s.changedFiles = append(*s.changedFiles, result.Files...)
+	}
+	return nil
+}
+
+func (s *zcodeReviewRelaySyncStep) Rollback() error {
 	return restoreSyncFiles(s.before)
 }
 
@@ -2375,6 +2442,9 @@ func RunSync(args []string) (SyncResult, error) {
 			m[k] = model.KiroModelAlias(v)
 		}
 		selection.KiroModelAssignments = m
+	}
+	if len(selection.ZcodeModelAssignments) == 0 {
+		selection.ZcodeModelAssignments = model.ZcodeNormalizedAssignments(persistedState.ZcodeModelAssignments)
 	}
 	if len(selection.AntigravityModelAssignments) == 0 {
 		selection.AntigravityModelAssignments = model.AntigravityModelTiersFromStrings(persistedState.AntigravityModelAssignments)

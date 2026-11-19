@@ -60,6 +60,13 @@ const (
 	// the raw final bytes through the exact capture operation. Go keeps
 	// prompt materialization, admission, budgets, receipts, and gates.
 	reviewImmutableTransportPiHostRelay reviewImmutableTransport = "pi_host_relay"
+	// reviewImmutableTransportZcodeHostRelay is host-mediated like Pi's
+	// transport, but the host is owned by this binary: the managed ZCode
+	// Stop-hook script reads the negotiated collection input, executes the
+	// ledger commands inside the hook process, and returns the raw final
+	// reviewer bytes through the exact capture operation. Go keeps prompt
+	// materialization, admission, budgets, receipts, and gates.
+	reviewImmutableTransportZcodeHostRelay reviewImmutableTransport = "zcode_host_relay"
 )
 
 // reviewPiHostRelayContract is the exact relay contract this binary admits.
@@ -70,6 +77,15 @@ const (
 const reviewPiHostRelayContract = "gentle-pi.review-relay/v1"
 
 const reviewPiHostRelayContractEnvironment = "GENTLE_PI_REVIEW_RELAY_CONTRACT"
+
+// reviewZcodeHostRelayContract is the exact relay contract this binary admits.
+// The managed ZCode Stop-hook script declares this identity on every ledger
+// invocation it relays, and any other value (or none) keeps Zcode fail-closed
+// at admission instead of freezing review authority no installed host can
+// ever collect.
+const reviewZcodeHostRelayContract = "gentle-ai.zcode-relay/v1"
+
+const reviewZcodeHostRelayContractEnvironment = "GENTLE_AI_ZCODE_RELAY_CONTRACT"
 
 type reviewImmutableRuntimePolicy struct {
 	Eligible  bool
@@ -187,6 +203,17 @@ func reviewImmutableRuntimeCapabilityChecking(agent model.AgentID, openCodeRunti
 			return policy
 		}
 		policy.Eligible = true
+	case model.AgentZcode:
+		// Mirror of the Pi case: the managed ZCode Stop-hook host declares
+		// the exact relay contract on every invocation it relays, and that
+		// declaration can only narrow the compiled boundary, never expand
+		// it. Without the exact handshake, `review start --agent zcode`
+		// refuses before any repository, target, or authority work, and
+		// Zcode never appears as a suggested exit.
+		if os.Getenv(reviewZcodeHostRelayContractEnvironment) != reviewZcodeHostRelayContract {
+			return policy
+		}
+		policy.Eligible = true
 	default:
 		return policy
 	}
@@ -203,6 +230,8 @@ func reviewImmutableRuntimeCapabilityChecking(agent model.AgentID, openCodeRunti
 		policy.Transport = reviewImmutableTransportCodexAdvisoryScratchProcess
 	case model.AgentPi:
 		policy.Transport = reviewImmutableTransportPiHostRelay
+	case model.AgentZcode:
+		policy.Transport = reviewImmutableTransportZcodeHostRelay
 	}
 	return policy
 }
@@ -211,7 +240,8 @@ func (capability reviewImmutableRuntimePolicy) supportsImmutableReceiptReview() 
 	return capability.Transport == reviewImmutableTransportClaudePromptCarried ||
 		capability.Transport == reviewImmutableTransportOpenCodeProviderInjected ||
 		capability.Transport == reviewImmutableTransportCodexAdvisoryScratchProcess ||
-		capability.Transport == reviewImmutableTransportPiHostRelay
+		capability.Transport == reviewImmutableTransportPiHostRelay ||
+		capability.Transport == reviewImmutableTransportZcodeHostRelay
 }
 
 // reviewTransportSupportedRuntimeIDs derives the actionable runtime list from
@@ -312,20 +342,21 @@ func reviewRuntimeWithImmutableTransportChecking(agent string, openCodeRuntimeRe
 // reviewCaptureBoundRuntimeCapability is reviewImmutableRuntimeCapability's
 // capture-time counterpart (issue #4256). Starting a new review lifecycle
 // through review start/status negotiation has no existing bound transaction,
-// so Pi's eligibility there still requires the exact
-// GENTLE_PI_REVIEW_RELAY_CONTRACT handshake as external proof the invocation
-// came from a real gentle-pi relay (#3440) -- reviewImmutableRuntimeCapability
-// is unchanged for that path. A capture command (capture-result,
-// capture-refuter, capture-validation) with --agent pi is different: by the
+// so Pi's and Zcode's eligibility there still requires the exact relay
+// handshake (GENTLE_PI_REVIEW_RELAY_CONTRACT or
+// GENTLE_AI_ZCODE_RELAY_CONTRACT) as external proof the invocation came from
+// a real relay host (#3440) -- reviewImmutableRuntimeCapability is unchanged
+// for that path. A capture command (capture-result, capture-refuter,
+// capture-validation) with --agent pi or --agent zcode is different: by the
 // time this runs, the caller already supplied --lineage, --target,
 // --expected-revision, and the provider-issued --repository-context, and
 // resolving that exact binding against the frozen authority immediately
 // afterward refuses a forged or mismatched one on its own (with its own
-// `gentle-ai …` continuation). So Pi eligibility here derives from that bound
-// transaction plus the compiled --agent capability alone: an unrelayed shell
-// that holds a genuine binding is eligible, and the relay handshake env var
-// becomes, at most, an optional extra witness some hosts still export --
-// never the gate.
+// `gentle-ai …` continuation). So host-relay eligibility here derives from
+// that bound transaction plus the compiled --agent capability alone: an
+// unrelayed shell that holds a genuine binding is eligible, and the relay
+// handshake env var becomes, at most, an optional extra witness some hosts
+// still export -- never the gate.
 func reviewCaptureBoundRuntimeCapability(agent model.AgentID) reviewImmutableRuntimePolicy {
 	if agent == model.AgentOpenCode {
 		// The version exclusion governs new host Task dispatch, not bound
@@ -338,7 +369,13 @@ func reviewCaptureBoundRuntimeCapability(agent model.AgentID) reviewImmutableRun
 			return refusal
 		})
 	}
-	if agent != model.AgentPi {
+	transport := reviewImmutableTransportUnsupported
+	switch agent {
+	case model.AgentPi:
+		transport = reviewImmutableTransportPiHostRelay
+	case model.AgentZcode:
+		transport = reviewImmutableTransportZcodeHostRelay
+	default:
 		return reviewImmutableRuntimeCapability(agent)
 	}
 	policy := reviewImmutableRuntimePolicy{Eligible: true, Transport: reviewImmutableTransportUnsupported}
@@ -346,7 +383,7 @@ func reviewCaptureBoundRuntimeCapability(agent model.AgentID) reviewImmutableRun
 	if err != nil || !manifest.Advertises(capabilitymanifest.ContractImmutableReviewExecutorV1) {
 		return policy
 	}
-	policy.Transport = reviewImmutableTransportPiHostRelay
+	policy.Transport = transport
 	return policy
 }
 

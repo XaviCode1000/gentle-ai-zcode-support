@@ -14,6 +14,7 @@ type Selection struct {
 	ClaudePhaseAssignments           map[string]ClaudePhaseAssignment // key = phase name; value = Claude model+effort
 	KiroModelAssignments             map[string]KiroModelAlias        // key = phase name; value = Kiro-native model alias
 	AntigravityModelAssignments      map[string]AntigravityModelTier  // key = native agent role; value = agy model tier
+	ZcodeModelAssignments            map[string]string                // key = phase name; value = literal ZCode model id, or "" / "inherit" to omit the frontmatter model key
 	CodexModelAssignments            map[string]CodexEffort           // key = phase name; value = low|medium|high|xhigh|max|ultra
 	CodexOrchestratorAssignment      *CodexOrchestratorAssignment     // non-nil = apply curated top-level Codex model/effort
 	ClearCodexOrchestratorAssignment bool                             // true = clear persisted curated assignment while preserving config.toml
@@ -98,6 +99,7 @@ type SyncOverrides struct {
 	ClaudePhaseAssignments           map[string]ClaudePhaseAssignment // nil = no override; empty map = reset to defaults
 	KiroModelAssignments             map[string]KiroModelAlias        // nil = no override; empty map = reset to defaults
 	AntigravityModelAssignments      map[string]AntigravityModelTier  // nil = no override; empty map = reset to defaults
+	ZcodeModelAssignments            map[string]string                // nil = no override; empty map = reset to defaults
 	CodexModelAssignments            map[string]CodexEffort           // nil = no override; empty map = reset to defaults
 	CodexOrchestratorAssignment      *CodexOrchestratorAssignment     // non-nil = apply curated top-level Codex model/effort
 	ClearCodexOrchestratorAssignment bool                             // true = clear persisted curated assignment while preserving config.toml
