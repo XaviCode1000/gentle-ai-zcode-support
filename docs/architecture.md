@@ -31,6 +31,7 @@ internal/
     geminimodules/         Gemini CLI guidance published as modules GEMINI.md imports
     telemetryruntime/      Native runtime telemetry event adapters and managed hooks
     reviewassets/          Runtime review contract rendering for each agent
+    reviewrelay/           ZCode review-relay Stop-hook host (reconciled hooks config + relay script)
     communitytool/         Community tool install/guidance/config orchestration
     opencodeagents/        OpenCode-compatible agents owned by gentle-ai
     opencodedefault/       OpenCode default_agent ownership and custom agent discovery
