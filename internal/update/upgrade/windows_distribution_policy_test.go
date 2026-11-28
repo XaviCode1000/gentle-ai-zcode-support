@@ -78,7 +78,7 @@ func TestWindowsBetaSourceRecoveryIsPinned(t *testing.T) {
 	sha := "972997650b51abcdef0123456789abcdef012345"
 	result := update.UpdateResult{Tool: tool, LatestVersion: "main@" + sha[:12], BetaCommit: sha, BetaModulePath: "github.com/gentleman-programming/gentle-ai/v4"}
 	hint := gentleAIWindowsSourceInstallHint(result)
-	want := "go install github.com/gentleman-programming/gentle-ai/v5/cmd/gentle-ai@" + sha
+	want := "go install github.com/gentleman-programming/gentle-ai/v4/cmd/gentle-ai@" + sha
 	if !strings.Contains(hint, want) || strings.Contains(hint, "@main") {
 		t.Fatalf("Windows recovery command not pinned: %s", hint)
 	}
