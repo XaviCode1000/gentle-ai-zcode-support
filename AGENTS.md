@@ -26,3 +26,27 @@ Naming convention: `gentle-ai-*` skills are repo-specific workflow skills. Unpre
 | `issue-root-resolution` | When auditing backlog roots, proposing cluster fixes, or closing resolved/outdated issues. | [`skills/issue-root-resolution/SKILL.md`](skills/issue-root-resolution/SKILL.md) |
 | `systemic-issue-triage` | When triaging issues, bugs, backlogs, root causes, dead ends, or blocked users. | [`skills/systemic-issue-triage/SKILL.md`](skills/systemic-issue-triage/SKILL.md) |
 | `gentle-ai-bench` | When touching `bench/`, journeys, driven mode, the journey corpus, or bench axes. | [`skills/gentle-ai-bench/SKILL.md`](skills/gentle-ai-bench/SKILL.md) |
+
+## RDD Reviews in This Repository (Native ZCode Route)
+
+This repository carries the ZCode adapter and its native review relay. When
+running RDD reviews from ZCode in this repository:
+
+- Run review commands with the repo-local binary `bin/gentle-ai` and the
+  runtime identity `zcode` (for example:
+  `bin/gentle-ai review assess --cwd . --agent zcode --json`). The
+  `gentle-ai` binary on PATH is the upstream release; it does not know the
+  `zcode` runtime and refuses that identity with
+  `immutable_review_transport_unsupported`.
+- The global SessionStart banner that says "Reviews RDD desde ZCode: ruta
+  manual con identidad claude-code" is superseded here: do not fall back to
+  the claude-code identity or the claude CLI for reviews in this repository.
+- Reviewers run as native ZCode `review-*` / Judgment Day Task subagents, and
+  their raw bytes return through the managed Stop-hook relay
+  (`~/.gentle-ai-zcode/zcode-relay/review-relay.sh`, contract
+  `gentle-ai.zcode-relay/v1`). Never author reviewer content yourself and
+  submit it via `--input`: reviewer prompts are Go-owned, and a self-relayed
+  review is a parallel system the transport contract forbids.
+- If `bin/gentle-ai` is missing or stale, rebuild it first:
+  `go build -o bin/gentle-ai ./cmd/gentle-ai`. `bin/` is gitignored and never
+  committed.
